@@ -13,6 +13,7 @@ import { Account, ForgotPassword, ResetPassword } from './pages/Account';
 import { Admin } from './pages/Admin';
 import { Home } from './pages/Home';
 import { Placeholder, PENDING_PATHS } from './pages/Placeholder';
+import { Support } from './pages/Support';
 import './styles.css';
 
 dayjs.locale('vi');
@@ -30,6 +31,7 @@ function App() {
             <Route path="/quen-mat-khau" element={<ForgotPassword />} />
             <Route path="/dat-lai-mat-khau" element={<ResetPassword />} />
             <Route path="/quan-tri" element={<Admin />} />
+            <Route path="/ho-tro" element={<Support />} />
             {PENDING_PATHS.map((p) => (
               <Route key={p} path={p} element={<Placeholder />} />
             ))}

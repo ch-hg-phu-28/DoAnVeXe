@@ -1,4 +1,4 @@
-import { qrContent, renderTicketPdf, vnd } from './ticket.util';
+import { qrContent, qrPng, renderTicketPdf, ticketEmailHtml, vnd } from './ticket.util';
 
 const ticket = {
   code: 'VEABCD1234',
@@ -39,5 +39,28 @@ describe('vé PDF (F15)', () => {
     expect(raw).toContain('DejaVuSans'); // phông được nhúng, không dùng Helvetica (không có dấu tiếng Việt)
     expect(raw).toContain('/Subtype /Image');
     expect(pdf.length).toBeGreaterThan(5000);
+  });
+});
+
+describe('email vé có QR (F14)', () => {
+  it('ảnh QR là file PNG', async () => {
+    const png = await qrPng('VEABCD1234');
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  it('email ghi mã vé, tên nhà xe, giờ Việt Nam và nhúng ảnh QR', () => {
+    const html = ticketEmailHtml(ticket);
+    expect(html).toContain('VEABCD1234');
+    expect(html).toContain('Nhà xe mẫu');
+    expect(html).toContain('22:30'); // 15:30 UTC = 22:30 giờ Việt Nam
+    expect(html).toContain('A01 (Nguyễn Thị Lan), A02');
+    expect(html).toContain('650.000đ');
+    expect(html).toContain('src="cid:qr"');
+  });
+
+  it('tên do người dùng nhập không chèn được HTML vào email', () => {
+    const html = ticketEmailHtml({ ...ticket, contactName: '<script>x</script>' });
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
   });
 });

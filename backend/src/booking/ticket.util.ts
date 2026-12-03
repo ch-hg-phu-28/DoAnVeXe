@@ -5,6 +5,9 @@ import * as QRCode from 'qrcode';
 /** Nội dung mã QR trên vé (nhân viên quét khi khách lên xe – F24) */
 export const qrContent = (code: string) => `DVX|${code}`;
 
+/** Ảnh PNG mã QR của vé (dùng cho email và PDF) */
+export const qrPng = (code: string, width = 300) => QRCode.toBuffer(qrContent(code), { margin: 1, width });
+
 const TZ = 'Asia/Ho_Chi_Minh';
 export const vnTime = (d: Date) => new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ }).format(d);
 export const vnDate = (d: Date) =>
@@ -23,12 +26,40 @@ export interface TicketView {
   seats: { code: string; passengerName: string | null; price: number }[];
 }
 
+/** Chống chèn HTML: tên khách, tên điểm đón… do người dùng hoặc quản trị nhập */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** Nội dung email vé điện tử (F14). Ảnh QR gửi kèm với cid "qr". */
+export function ticketEmailHtml(t: TicketView): string {
+  const row = (k: string, v: string) => `<tr><td style="color:#5f6f6c;padding:4px 12px 4px 0;white-space:nowrap">${k}</td><td>${v}</td></tr>`;
+  const seats = t.seats.map((s) => esc(s.code) + (s.passengerName ? ` (${esc(s.passengerName)})` : '')).join(', ');
+  return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #dfe6e4;border-radius:10px;overflow:hidden">
+<div style="background:#0b7a5e;color:#fff;padding:14px 18px;font-size:18px;font-weight:bold">Đặt vé xe · Vé điện tử</div>
+<div style="padding:18px;color:#1c2a28;font-size:14px;line-height:1.6">
+<p>Cảm ơn ${esc(t.contactName)} đã đặt vé. Vé của bạn đã được thanh toán.</p>
+<table style="border-collapse:collapse;font-size:14px">
+${row('Mã vé', `<b style="font-size:18px;letter-spacing:2px">${esc(t.code)}</b>`)}
+${row('Nhà xe', `<b>${esc(t.trip.operatorName ?? '')}</b>`)}
+${row('Tuyến', `${esc(t.trip.originCity)} → ${esc(t.trip.destinationCity)}`)}
+${row('Khởi hành', `<b>${vnTime(t.trip.departAt)}</b>, ${vnDate(t.trip.departAt)}`)}
+${row('Dự kiến đến', `${vnTime(t.trip.arriveAt)}, ${vnDate(t.trip.arriveAt)}`)}
+${row('Xe', `${esc(t.trip.busType)} · ${esc(t.trip.plateNumber)}`)}
+${row('Ghế', seats)}
+${row('Điểm đón', `${esc(t.pickupStop.name)} – ${esc(t.pickupStop.address)}`)}
+${row('Điểm trả', `${esc(t.dropoffStop.name)} – ${esc(t.dropoffStop.address)}`)}
+${row('Tổng tiền', `<b>${vnd(t.totalAmount)}</b>`)}
+</table>
+<p style="text-align:center;margin:16px 0"><img src="cid:qr" width="180" height="180" alt="Mã QR vé ${esc(t.code)}"/><br/><small>Đưa mã QR này cho nhân viên khi lên xe</small></p>
+<p style="color:#5f6f6c">Vui lòng có mặt tại điểm đón trước 30 phút.</p>
+</div></div>`;
+}
+
 // Chạy từ src/booking (ts-node, jest) hay dist/booking (build) đều trỏ về backend/assets/fonts
 const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 
 /** Vé điện tử dạng PDF (F15). Dùng phông DejaVu để hiển thị đúng tiếng Việt. */
 export async function renderTicketPdf(t: TicketView): Promise<Buffer> {
-  const qr = await QRCode.toBuffer(qrContent(t.code), { margin: 1, width: 300 });
+  const qr = await qrPng(t.code);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A5', margin: 36, info: { Title: `Vé ${t.code}` } });
     const chunks: Buffer[] = [];

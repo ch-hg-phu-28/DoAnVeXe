@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
+import type { Response } from 'express';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators';
 import { BookingService } from './booking.service';
 import { CreateBookingDto, HoldSeatsDto, ListBookingsQuery, LookupBookingDto } from './dto/booking.dto';
@@ -66,6 +67,17 @@ export class BookingController {
   @Get(':code')
   get(@Param('code') code: string, @CurrentUser() user: AuthUser) {
     return this.booking.getForUser(code, user);
+  }
+
+  /** F15: tải vé PDF đã thanh toán. Chủ vé (đăng nhập) hoặc ai có mã vé + ?phone= (giới hạn tần suất để chống dò mã) */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get(':code/pdf')
+  async pdf(@Param('code') code: string, @Query('phone') phone: string | undefined, @CurrentUser() user: AuthUser | undefined, @Res() res: Response) {
+    const buf = await this.booking.ticketPdf(code, user, phone);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="ve-${code.toUpperCase().replace(/[^A-Z0-9]/g, '')}.pdf"`);
+    res.end(buf);
   }
 
   @HttpCode(200)

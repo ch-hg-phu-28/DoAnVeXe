@@ -4,6 +4,7 @@ import { BookingStatus, Prisma, Role, StopType, TripSeatStatus, TripStatus } fro
 import { AuthUser } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { generateTicketCode, maskPhone } from '../common/ticket-code';
+import { CouponsService } from '../coupons/coupons.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { SeatsGateway } from '../realtime/seats.gateway';
 import { quoteCancel } from './cancel-policy';
@@ -17,10 +18,12 @@ const BOOKING_INCLUDE = {
   pickupStop: true,
   dropoffStop: true,
   items: { include: { tripSeat: { include: { seat: true } } } },
+  coupon: { select: { code: true } },
 } satisfies Prisma.BookingInclude;
 type BookingFull = Prisma.BookingGetPayload<{ include: typeof BOOKING_INCLUDE }>;
 
-class SeatConflictError extends Error {}
+/** Đã thu tiền nhưng không giao được vé: ghế không còn hoặc mã giảm giá hết lượt */
+class CannotIssueError extends Error {}
 
 @Injectable()
 export class BookingService {
@@ -32,6 +35,7 @@ export class BookingService {
     private readonly prisma: PrismaService,
     private readonly holds: HoldService,
     private readonly gateway: SeatsGateway,
+    private readonly coupons: CouponsService,
     config: ConfigService,
   ) {
     this.holdTtl = Number(config.get('HOLD_TTL_SECONDS') ?? 600);
@@ -142,6 +146,9 @@ export class BookingService {
       });
     }
 
+    const subtotal = trip.basePrice * tripSeats.length;
+    const quote = dto.couponCode ? await this.coupons.quote(dto.couponCode, subtotal) : null;
+
     // Giữ ghế lâu hơn thời hạn thanh toán để tiền về rồi ghế vẫn còn (khó khăn #13).
     await this.holds.extend(dto.tripId, dto.seatIds, userId, this.paymentTtl + 120);
 
@@ -149,27 +156,36 @@ export class BookingService {
     const expiresAt = new Date(Date.now() + this.paymentTtl * 1000);
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const booking = await this.prisma.booking.create({
-          data: {
-            code: generateTicketCode(),
-            userId,
-            tripId: dto.tripId,
-            pickupStopId: dto.pickupStopId,
-            dropoffStopId: dto.dropoffStopId,
-            contactName: dto.contactName,
-            contactPhone: dto.contactPhone,
-            contactEmail: dto.contactEmail.toLowerCase(),
-            totalAmount: trip.basePrice * tripSeats.length,
-            expiresAt,
-            items: {
-              create: tripSeats.map((ts) => ({
-                tripSeatId: ts.id,
-                price: trip.basePrice,
-                passengerName: dto.passengerNames?.[seatOrder.get(ts.seatId) ?? -1] ?? null,
-              })),
+        const booking = await this.prisma.$transaction(async (tx) => {
+          // Giữ lượt mã ngay khi tạo đơn để khách không bị báo hết lượt sau khi đã trả tiền
+          if (quote && !(await this.coupons.reserve(tx, quote.coupon.id))) {
+            throw new AppException(ErrorCode.COUPON_INVALID, 'Mã giảm giá đã hết lượt sử dụng', HttpStatus.BAD_REQUEST);
+          }
+          return tx.booking.create({
+            data: {
+              code: generateTicketCode(),
+              userId,
+              tripId: dto.tripId,
+              pickupStopId: dto.pickupStopId,
+              dropoffStopId: dto.dropoffStopId,
+              contactName: dto.contactName,
+              contactPhone: dto.contactPhone,
+              contactEmail: dto.contactEmail.toLowerCase(),
+              couponId: quote?.coupon.id,
+              couponReserved: !!quote,
+              discountAmount: quote?.discount ?? 0,
+              totalAmount: subtotal - (quote?.discount ?? 0),
+              expiresAt,
+              items: {
+                create: tripSeats.map((ts) => ({
+                  tripSeatId: ts.id,
+                  price: trip.basePrice,
+                  passengerName: dto.passengerNames?.[seatOrder.get(ts.seatId) ?? -1] ?? null,
+                })),
+              },
             },
-          },
-          include: BOOKING_INCLUDE,
+            include: BOOKING_INCLUDE,
+          });
         });
         return this.view(booking);
       } catch (e) {
@@ -193,20 +209,34 @@ export class BookingService {
     const seatIds = booking.items.map((i) => i.tripSeat.seatId);
     let status: BookingStatus;
     try {
-      await this.prisma.$transaction(async (tx) => {
+      const issued = await this.prisma.$transaction(async (tx) => {
+        // Khóa đơn rồi đọc lại: hai thông báo thanh toán đến cùng lúc chỉ xử lý một lần
+        await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${booking.id} FOR UPDATE`;
+        const current = await tx.booking.findUniqueOrThrow({ where: { id: booking.id }, select: { status: true, couponReserved: true } });
+        if (current.status === BookingStatus.PAID) return false;
+
         const res = await tx.tripSeat.updateMany({
           where: { id: { in: tripSeatIds }, status: TripSeatStatus.AVAILABLE },
           data: { status: TripSeatStatus.SOLD, bookingId: booking.id },
         });
-        if (res.count !== tripSeatIds.length) throw new SeatConflictError();
-        await tx.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.PAID } });
+        if (res.count !== tripSeatIds.length) throw new CannotIssueError('ghế không còn');
+        // Tiền về sau khi đơn hết hạn: lượt mã có thể đã bị thu hồi, phải giữ lại được mới giao vé
+        if (booking.couponId && !current.couponReserved && !(await this.coupons.reserve(tx, booking.couponId))) {
+          throw new CannotIssueError('mã giảm giá hết lượt');
+        }
+        await tx.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.PAID, couponReserved: !!booking.couponId } });
+        return true;
       });
+      if (!issued) return this.view({ ...booking, status: BookingStatus.PAID });
       status = BookingStatus.PAID;
     } catch (e) {
-      if (!(e instanceof SeatConflictError)) throw e;
-      await this.prisma.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.NEEDS_REFUND } });
+      if (!(e instanceof CannotIssueError)) throw e;
+      await this.prisma.$transaction(async (tx) => {
+        await tx.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.NEEDS_REFUND } });
+        await this.coupons.release(tx, booking);
+      });
       status = BookingStatus.NEEDS_REFUND;
-      this.logger.warn(`Đơn ${booking.code} đã thanh toán nhưng ghế không còn → cần hoàn tiền`);
+      this.logger.warn(`Đơn ${booking.code} đã thanh toán nhưng không giao được vé (${e.message}) → cần hoàn tiền`);
     }
 
     if (status === BookingStatus.PAID) {
@@ -246,10 +276,13 @@ export class BookingService {
     const seatIds = booking.items.map((i) => i.tripSeat.seatId);
 
     if (booking.status === BookingStatus.PENDING_PAYMENT) {
-      const updated = await this.prisma.booking.update({
-        where: { id: booking.id },
-        data: { status: BookingStatus.CANCELLED, cancelledAt: new Date() },
-        include: BOOKING_INCLUDE,
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await this.coupons.release(tx, booking);
+        return tx.booking.update({
+          where: { id: booking.id },
+          data: { status: BookingStatus.CANCELLED, cancelledAt: new Date() },
+          include: BOOKING_INCLUDE,
+        });
       });
       if (booking.userId) {
         const released = await this.holds.release(booking.tripId, seatIds, booking.userId);
@@ -270,6 +303,7 @@ export class BookingService {
         where: { bookingId: booking.id },
         data: { status: TripSeatStatus.AVAILABLE, bookingId: null },
       });
+      await this.coupons.release(tx, booking);
       return tx.booking.update({
         where: { id: booking.id },
         data: { status: BookingStatus.CANCELLED, cancelledAt: new Date(), refundAmount: quote.refund },
@@ -334,6 +368,9 @@ export class BookingService {
     return {
       code: b.code,
       status: expired ? BookingStatus.EXPIRED : b.status,
+      subtotal: b.totalAmount + b.discountAmount,
+      discountAmount: b.discountAmount,
+      couponCode: b.coupon?.code ?? null,
       totalAmount: b.totalAmount,
       refundAmount: b.refundAmount,
       expiresAt: b.expiresAt,

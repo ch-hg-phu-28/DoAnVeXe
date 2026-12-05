@@ -45,6 +45,9 @@ export class CreateBookingDto {
   @IsArray()
   @IsString({ each: true })
   passengerNames?: string[];
+
+  /** Mã giảm giá (F12) */
+  @IsOptional() @IsString() @Length(3, 20) couponCode?: string;
 }
 
 export class LookupBookingDto {

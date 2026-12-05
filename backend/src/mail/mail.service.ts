@@ -6,6 +6,8 @@ export interface MailInput {
   to: string;
   subject: string;
   html: string;
+  /** Ảnh nhúng vào nội dung: trong html dùng <img src="cid:<cid>"> */
+  images?: { cid: string; filename: string; content: Buffer }[];
 }
 
 /**
@@ -38,13 +40,28 @@ export class MailService {
       return false;
     }
     try {
-      await this.transport.sendMail({ from: this.from, to: m.to, subject: m.subject, html: m.html });
+      await this.transport.sendMail({
+        from: this.from,
+        to: m.to,
+        subject: m.subject,
+        html: m.html,
+        attachments: (m.images ?? []).map((i) => ({ cid: i.cid, filename: i.filename, content: i.content })),
+      });
       return true;
     } catch (e) {
       this.logger.error(`Gửi email tới ${m.to} lỗi: ${e instanceof Error ? e.message : e}`);
       return false;
     }
   }
+}
+
+/** Khung HTML chung cho email gửi khách (tiêu đề + nội dung + chân trang). */
+export function mailLayout(title: string, body: string): string {
+  return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #dfe6e4;border-radius:10px;overflow:hidden">
+<div style="background:#0b7a5e;color:#fff;padding:14px 18px;font-size:18px;font-weight:bold">Đặt vé xe · ${title}</div>
+<div style="padding:18px;color:#1c2a28;font-size:14px;line-height:1.6">${body}</div>
+<div style="padding:10px 18px;background:#f3f5f4;color:#5f6f6c;font-size:12px">Email tự động từ đồ án Website đặt vé xe khách.</div>
+</div>`;
 }
 
 @Global()

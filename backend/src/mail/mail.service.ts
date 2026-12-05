@@ -82,11 +82,13 @@ export class MailService {
 /** Chống chèn HTML cho dữ liệu do người dùng hoặc quản trị nhập */
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** Khung email dùng chung (cùng kiểu với email vé điện tử) */
+/** Khung HTML chung cho email gửi khách (tiêu đề + nội dung + chân trang). Tiêu đề được chống chèn HTML. */
 export function mailLayout(title: string, body: string): string {
   return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #dfe6e4;border-radius:10px;overflow:hidden">
 <div style="background:#0b7a5e;color:#fff;padding:14px 18px;font-size:18px;font-weight:bold">Đặt vé xe · ${esc(title)}</div>
-<div style="padding:18px;color:#1c2a28;font-size:14px;line-height:1.6">${body}</div></div>`;
+<div style="padding:18px;color:#1c2a28;font-size:14px;line-height:1.6">${body}</div>
+<div style="padding:10px 18px;background:#f3f5f4;color:#5f6f6c;font-size:12px">Email tự động từ đồ án Website đặt vé xe khách.</div>
+</div>`;
 }
 
 @Global()

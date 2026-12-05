@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role, SupportStatus, SupportType } from '@prisma/client';
-import { IsBoolean, IsEnum, IsIn, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { MailService } from '../mail/mail.service';
@@ -17,7 +17,8 @@ export class CreateSupportDto {
   @IsOptional() @IsString() @Length(6, 20) bookingCode?: string;
   /** Bắt buộc khi chưa đăng nhập, để nhân viên gọi lại */
   @IsOptional() @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải gồm 10 số và bắt đầu bằng 0' }) contactPhone?: string;
-  @IsOptional() @IsString() chatSessionId?: string;
+  /** F22: mã cuộc trò chuyện với chatbot khi khách bấm "Gặp nhân viên" */
+  @IsOptional() @IsUUID('all', { message: 'Mã cuộc trò chuyện không hợp lệ' }) chatSessionId?: string;
 }
 
 /** Nhân viên / quản trị trả lời */
@@ -45,9 +46,31 @@ export class SupportService {
     if (!user && !dto.contactPhone) {
       throw new AppException(ErrorCode.VALIDATION_FAILED, 'Vui lòng để lại số điện thoại để nhân viên liên hệ', HttpStatus.BAD_REQUEST);
     }
+    let type = dto.type ?? SupportType.QUESTION;
+    if (dto.chatSessionId) {
+      // F22: chuyển từ chatbot. Chỉ gắn được cuộc trò chuyện của chính mình (hoặc cuộc trò chuyện của khách chưa đăng nhập).
+      const s = await this.prisma.chatSession.findUnique({ where: { id: dto.chatSessionId } });
+      if (!s || (s.userId !== null && s.userId !== user?.id)) throw notFound('cuộc trò chuyện');
+      type = SupportType.HANDOFF;
+    } else if (type === SupportType.HANDOFF) {
+      throw new AppException(ErrorCode.VALIDATION_FAILED, 'Yêu cầu chuyển nhân viên phải kèm cuộc trò chuyện với chatbot', HttpStatus.BAD_REQUEST);
+    }
     return this.prisma.supportRequest.create({
-      data: { ...dto, bookingCode: dto.bookingCode?.trim().toUpperCase(), type: dto.type ?? SupportType.QUESTION, userId: user?.id },
+      data: { ...dto, bookingCode: dto.bookingCode?.trim().toUpperCase(), type, userId: user?.id },
     });
+  }
+
+  /** F22: nhân viên xem lại đoạn chat của khách trước khi gọi lại (chỉ tin nhắn của khách và chatbot) */
+  async chatOf(id: number) {
+    const r = await this.prisma.supportRequest.findUnique({ where: { id }, select: { chatSessionId: true } });
+    if (!r) throw notFound('yêu cầu hỗ trợ');
+    if (!r.chatSessionId) throw notFound('cuộc trò chuyện của yêu cầu này');
+    const messages = await this.prisma.chatMessage.findMany({
+      where: { sessionId: r.chatSessionId, role: { in: ['user', 'assistant'] } },
+      select: { role: true, content: true, createdAt: true },
+      orderBy: { id: 'asc' },
+    });
+    return { sessionId: r.chatSessionId, messages };
   }
 
   /** Khách xem các yêu cầu của mình, trạng thái và câu trả lời */
@@ -106,6 +129,13 @@ export class SupportController {
   @Get('admin/support')
   list(@Query() q: ListSupportQuery) {
     return this.support.adminList(q.status);
+  }
+
+  /** F22: đoạn chat với chatbot của yêu cầu chuyển nhân viên */
+  @Roles(Role.ADMIN, Role.STAFF)
+  @Get('admin/support/:id/chat')
+  chat(@Param('id', ParseIntPipe) id: number) {
+    return this.support.chatOf(id);
   }
 
   @Roles(Role.ADMIN, Role.STAFF)

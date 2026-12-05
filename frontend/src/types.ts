@@ -26,3 +26,14 @@ export interface AdminUser extends User {
   createdAt: string;
   _count: { bookings: number };
 }
+
+/** F21: chuyến chatbot tìm được (POST /chat trả về trong trips) */
+export interface ChatTrip {
+  id: number;
+  originCity: string;
+  destinationCity: string;
+  departAt: string;
+  busType: string;
+  basePrice: number;
+  availableSeats: number;
+}

@@ -7,6 +7,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth';
+import { ChatWidget } from './components/ChatWidget';
 import { Footer, Header } from './components/Header';
 import { NotifyBridge } from './notify';
 import { Account, ForgotPassword, ResetPassword } from './pages/Account';
@@ -52,6 +53,7 @@ function App() {
           </Routes>
         </main>
         <Footer />
+        <ChatWidget />
       </div>
     </AuthProvider>
   );

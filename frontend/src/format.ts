@@ -11,3 +11,10 @@ export const fmtDay = (iso: string) =>
 export const GENDER: Record<string, string> = { MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác' };
 
 export const ROLE_LABEL: Record<string, string> = { CUSTOMER: 'Khách hàng', STAFF: 'Nhân viên', ADMIN: 'Quản trị viên' };
+
+/** "19:30" theo giờ Việt Nam */
+export const fmtTime = (iso: string) =>
+  new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ }).format(new Date(iso));
+
+/** "350.000đ" */
+export const money = (n: number) => `${n.toLocaleString('vi-VN')}đ`;

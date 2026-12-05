@@ -4,6 +4,7 @@ import { BookingStatus, Prisma, Role, StopType, TripSeatStatus, TripStatus } fro
 import { AuthUser } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { generateTicketCode, maskPhone } from '../common/ticket-code';
+import { bookingCancelledEmail } from '../mail/mail-templates';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SeatsGateway } from '../realtime/seats.gateway';
@@ -323,6 +324,13 @@ export class BookingService {
       });
     });
     this.gateway.emitSeats(booking.tripId, seatIds, 'AVAILABLE');
+    // F33: email xác nhận hủy vé và số tiền hoàn (không chờ, lỗi gửi mail không làm hỏng việc hủy)
+    const m = bookingCancelledEmail(
+      { code: updated.code, contactName: updated.contactName, originCity: updated.trip.route.originCity, destinationCity: updated.trip.route.destinationCity, departAt: updated.trip.departAt },
+      quote.refund,
+      quote.fee,
+    );
+    this.mail.send({ to: updated.contactEmail, ...m }).catch((e) => this.logger.error(`Không gửi được email hủy vé ${updated.code}: ${e instanceof Error ? e.message : e}`));
     // TODO: gọi cổng thanh toán hoàn tiền quote.refund và cập nhật Payment → REFUNDED.
     return { ...this.view(updated), cancelFee: quote.fee, feePercent: quote.feePercent };
   }

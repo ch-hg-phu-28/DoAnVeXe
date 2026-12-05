@@ -205,6 +205,8 @@ model Booking {
   expiresAt     DateTime      @map("expires_at")
   cancelledAt   DateTime?     @map("cancelled_at")
   refundAmount  Int?          @map("refund_amount")
+  /// F33: đã gửi email nhắc lịch trước giờ chạy (null = chưa gửi)
+  reminderSentAt DateTime?     @map("reminder_sent_at")
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
   user          User?         @relation(fields: [userId], references: [id])
@@ -281,4 +283,18 @@ model ChatMessage {
 
   @@index([sessionId])
   @@map("chat_messages")
+}
+
+/// F33: mọi email server gửi đi đều được lưu lại (xem được cả khi chưa cấu hình SMTP)
+model MailLog {
+  id        Int      @id @default(autoincrement())
+  to        String
+  subject   String
+  html      String   @db.Text
+  /// SMTP: đã gửi thật · OUTBOX: chưa cấu hình SMTP, chỉ lưu · ERROR: gửi SMTP bị lỗi
+  via       String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("mail_logs")
 }

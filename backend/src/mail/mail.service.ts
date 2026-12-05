@@ -1,6 +1,7 @@
 import { Global, Injectable, Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
+import { PrismaService } from '../prisma/prisma.service';
 
 export interface MailInput {
   to: string;
@@ -11,8 +12,9 @@ export interface MailInput {
 }
 
 /**
- * Dịch vụ gửi email dùng chung (quên mật khẩu, vé điện tử, nhắc giờ chạy… dùng ở các ngày sau).
- * Có SMTP_HOST thì gửi thật qua SMTP; để trống thì chỉ in ra log để phát triển trên máy.
+ * Dịch vụ gửi email dùng chung (quên mật khẩu, vé điện tử, báo hủy chuyến, đổi vé, hoàn tiền, nhắc giờ chạy).
+ * Có SMTP_HOST thì gửi thật qua SMTP; để trống thì chỉ lưu lại.
+ * F33: mọi email đều được ghi vào bảng mail_logs (via = SMTP | OUTBOX | ERROR) để xem lại khi chưa có SMTP.
  */
 @Injectable()
 export class MailService {
@@ -20,7 +22,10 @@ export class MailService {
   private readonly transport: nodemailer.Transporter | null;
   private readonly from: string;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
     const host = config.get<string>('SMTP_HOST');
     this.from = config.get<string>('MAIL_FROM') || 'Đặt vé xe <no-reply@example.com>';
     this.transport = host
@@ -37,6 +42,7 @@ export class MailService {
     if (!m.to) return false;
     if (!this.transport) {
       this.logger.log(`[chưa cấu hình SMTP] Email tới ${m.to}: ${m.subject}`);
+      await this.record(m, 'OUTBOX');
       return false;
     }
     try {
@@ -47,12 +53,40 @@ export class MailService {
         html: m.html,
         attachments: (m.images ?? []).map((i) => ({ cid: i.cid, filename: i.filename, content: i.content })),
       });
+      await this.record(m, 'SMTP');
       return true;
     } catch (e) {
       this.logger.error(`Gửi email tới ${m.to} lỗi: ${e instanceof Error ? e.message : e}`);
+      await this.record(m, 'ERROR');
       return false;
     }
   }
+
+  /** Lưu bản sao email. Ảnh nhúng (cid) được đổi thành ảnh base64 để mở xem được trong trình duyệt. */
+  private async record(m: MailInput, via: 'SMTP' | 'OUTBOX' | 'ERROR') {
+    let html = m.html;
+    for (const i of m.images ?? []) html = html.split(`cid:${i.cid}`).join(`data:image/png;base64,${i.content.toString('base64')}`);
+    try {
+      await this.prisma.mailLog.create({ data: { to: m.to, subject: m.subject, html, via } });
+    } catch (e) {
+      this.logger.error(`Không lưu được email vào mail_logs: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  /** Quản trị: các email gần nhất (mới nhất trước) */
+  recent(take = 100) {
+    return this.prisma.mailLog.findMany({ orderBy: { id: 'desc' }, take });
+  }
+}
+
+/** Chống chèn HTML cho dữ liệu do người dùng hoặc quản trị nhập */
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** Khung email dùng chung (cùng kiểu với email vé điện tử) */
+export function mailLayout(title: string, body: string): string {
+  return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #dfe6e4;border-radius:10px;overflow:hidden">
+<div style="background:#0b7a5e;color:#fff;padding:14px 18px;font-size:18px;font-weight:bold">Đặt vé xe · ${esc(title)}</div>
+<div style="padding:18px;color:#1c2a28;font-size:14px;line-height:1.6">${body}</div></div>`;
 }
 
 @Global()

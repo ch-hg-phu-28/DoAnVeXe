@@ -5,6 +5,7 @@ import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
 import { AuthUser, CurrentUser, Roles } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { MailService } from '../mail/mail.service';
 
 export class UpdateUserDto {
   /** Đổi vai trò: CUSTOMER, STAFF, ADMIN */
@@ -42,7 +43,16 @@ export class AdminService {
 @Roles(Role.ADMIN)
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly mail: MailService,
+  ) {}
+
+  /** F33: hộp thư thử nghiệm – 100 email server gửi gần nhất (mới nhất trước) */
+  @Get('mails')
+  mails() {
+    return this.mail.recent();
+  }
 
   @Get('users')
   users(@Query('q') q?: string) {

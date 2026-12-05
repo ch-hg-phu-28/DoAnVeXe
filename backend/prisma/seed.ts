@@ -23,6 +23,7 @@ async function main() {
     prisma.bookingItem.deleteMany(),
     prisma.tripSeat.deleteMany(),
     prisma.booking.deleteMany(),
+    prisma.coupon.deleteMany(),
     prisma.trip.deleteMany(),
     prisma.bus.deleteMany(),
     prisma.seat.deleteMany(),
@@ -119,6 +120,17 @@ async function main() {
     }
   }
 
+  const DAY = 86_400_000;
+  const couponFrom = new Date(Date.now() - DAY);
+  const couponTo = new Date(Date.now() + 60 * DAY);
+  await prisma.coupon.createMany({
+    data: [
+      { code: 'GIAM10', description: 'Giảm 10%, tối đa 50.000đ', percent: 10, maxDiscount: 50_000, validFrom: couponFrom, validTo: couponTo },
+      { code: 'CHAOBAN', description: 'Giảm 30.000đ cho đơn từ 200.000đ', amount: 30_000, minOrder: 200_000, usageLimit: 100, validFrom: couponFrom, validTo: couponTo },
+      { code: 'HETHAN', description: 'Mã đã hết hạn để thử lỗi (mẫu)', percent: 20, validFrom: new Date(Date.now() - 30 * DAY), validTo: couponFrom },
+    ],
+  });
+
   await prisma.kbDocument.createMany({
     data: [
       {
@@ -133,7 +145,7 @@ async function main() {
     ],
   });
 
-  console.log(`Seed xong: 3 tài khoản, 2 tuyến, 2 xe, ${tripCount} chuyến, 3 tài liệu chính sách.`);
+  console.log(`Seed xong: 3 tài khoản, 2 tuyến, 2 xe, ${tripCount} chuyến, 3 mã giảm giá, 3 tài liệu chính sách.`);
   console.log('Đăng nhập thử: admin@example.com / khach@example.com, mật khẩu = SEED_PASSWORD trong .env');
 }
 

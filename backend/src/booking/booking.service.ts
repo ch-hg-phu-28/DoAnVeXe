@@ -10,11 +10,12 @@ import { SeatsGateway } from '../realtime/seats.gateway';
 import { quoteCancel } from './cancel-policy';
 import { CreateBookingDto, ListBookingsQuery } from './dto/booking.dto';
 import { HoldService } from './hold.service';
+import { renderTicketPdf } from './ticket.util';
 
 export const MAX_SEATS_PER_BOOKING = 5;
 
 const BOOKING_INCLUDE = {
-  trip: { include: { route: true, bus: true } },
+  trip: { include: { route: { include: { operator: true } }, bus: true } },
   pickupStop: true,
   dropoffStop: true,
   items: { include: { tripSeat: { include: { seat: true } } } },
@@ -268,6 +269,33 @@ export class BookingService {
     const booking = await this.prisma.booking.findUnique({ where: { code: code.trim().toUpperCase() }, include: BOOKING_INCLUDE });
     if (!booking || booking.contactPhone !== phone) throw notFound('vé với mã và số điện thoại này');
     return this.view(booking, true);
+  }
+
+  /** Vé PDF (F15): chủ vé, nhân viên/quản trị, hoặc người biết mã vé + số điện thoại */
+  async ticketPdf(code: string, user?: AuthUser, phone?: string) {
+    const b = await this.prisma.booking.findUnique({ where: { code: code.trim().toUpperCase() }, include: BOOKING_INCLUDE });
+    const allowed = b && ((user && this.canManage(b, user)) || (phone && b.contactPhone === phone));
+    if (!b || !allowed) throw notFound('vé'); // không cho biết vé của người khác có tồn tại hay không
+    if (b.status !== BookingStatus.PAID) throw new AppException(ErrorCode.CONFLICT, 'Chỉ tải được vé đã thanh toán', HttpStatus.CONFLICT);
+    return renderTicketPdf({
+      code: b.code,
+      status: b.status,
+      totalAmount: b.totalAmount,
+      contactName: b.contactName,
+      contactPhone: b.contactPhone,
+      trip: {
+        departAt: b.trip.departAt,
+        arriveAt: b.trip.arriveAt,
+        originCity: b.trip.route.originCity,
+        destinationCity: b.trip.route.destinationCity,
+        operatorName: b.trip.route.operator.name,
+        busType: b.trip.bus.busType,
+        plateNumber: b.trip.bus.plateNumber,
+      },
+      pickupStop: b.pickupStop,
+      dropoffStop: b.dropoffStop,
+      seats: b.items.map((i) => ({ code: i.tripSeat.seat.code, passengerName: i.passengerName, price: i.price })),
+    });
   }
 
   async cancel(code: string, user: AuthUser) {

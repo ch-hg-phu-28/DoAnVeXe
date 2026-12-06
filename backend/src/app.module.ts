@@ -6,6 +6,7 @@ import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { BookingModule } from './booking/booking.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { ChatModule } from './chat/chat.module';
 import { ChatbotToolsModule } from './chatbot-tools/chatbot-tools.controller';
 import { Public } from './common/decorators/auth.decorators';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -51,6 +52,7 @@ class HealthController {
     BookingModule,
     PaymentModule,
     ChatbotToolsModule,
+    ChatModule,
     MailModule,
     AdminModule,
     SupportModule,

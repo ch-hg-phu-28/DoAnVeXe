@@ -11,6 +11,7 @@ import { Public } from './common/decorators/auth.decorators';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './config/env.validation';
+import { CouponsModule } from './coupons/coupons.module';
 import { MailModule } from './mail/mail.service';
 import { PaymentModule } from './payment/payment.module';
 import { PrismaModule, PrismaService } from './prisma/prisma.service';
@@ -46,6 +47,7 @@ class HealthController {
     RedisModule,
     AuthModule,
     CatalogModule,
+    CouponsModule,
     BookingModule,
     PaymentModule,
     ChatbotToolsModule,

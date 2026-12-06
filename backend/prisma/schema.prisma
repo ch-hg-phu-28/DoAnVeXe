@@ -244,29 +244,34 @@ model TripSeat {
 }
 
 model Booking {
-  id            Int           @id @default(autoincrement())
-  code          String        @unique // mã vé ngẫu nhiên, không dùng id tăng dần
-  userId        Int?          @map("user_id")
-  tripId        Int           @map("trip_id")
-  pickupStopId  Int           @map("pickup_stop_id")
-  dropoffStopId Int           @map("dropoff_stop_id")
-  contactName   String        @map("contact_name")
-  contactPhone  String        @map("contact_phone")
-  contactEmail  String        @map("contact_email")
-  totalAmount   Int           @map("total_amount")
-  status        BookingStatus @default(PENDING_PAYMENT)
-  expiresAt     DateTime      @map("expires_at")
-  cancelledAt   DateTime?     @map("cancelled_at")
-  refundAmount  Int?          @map("refund_amount")
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
-  user          User?         @relation(fields: [userId], references: [id])
-  trip          Trip          @relation(fields: [tripId], references: [id])
-  pickupStop    Stop          @relation("PickupStop", fields: [pickupStopId], references: [id])
-  dropoffStop   Stop          @relation("DropoffStop", fields: [dropoffStopId], references: [id])
-  items         BookingItem[]
-  payments      Payment[]
-  tripSeats     TripSeat[]
+  id             Int           @id @default(autoincrement())
+  code           String        @unique // mã vé ngẫu nhiên, không dùng id tăng dần
+  userId         Int?          @map("user_id")
+  tripId         Int           @map("trip_id")
+  pickupStopId   Int           @map("pickup_stop_id")
+  dropoffStopId  Int           @map("dropoff_stop_id")
+  contactName    String        @map("contact_name")
+  contactPhone   String        @map("contact_phone")
+  contactEmail   String        @map("contact_email")
+  couponId       Int?          @map("coupon_id")
+  /// Đơn đang giữ 1 lượt dùng mã (coupons.used_count đã tính lượt này)
+  couponReserved Boolean       @default(false) @map("coupon_reserved")
+  discountAmount Int           @default(0) @map("discount_amount")
+  totalAmount    Int           @map("total_amount") // số tiền phải trả, đã trừ giảm giá
+  status         BookingStatus @default(PENDING_PAYMENT)
+  expiresAt      DateTime      @map("expires_at")
+  cancelledAt    DateTime?     @map("cancelled_at")
+  refundAmount   Int?          @map("refund_amount")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  user           User?         @relation(fields: [userId], references: [id])
+  trip           Trip          @relation(fields: [tripId], references: [id])
+  pickupStop     Stop          @relation("PickupStop", fields: [pickupStopId], references: [id])
+  dropoffStop    Stop          @relation("DropoffStop", fields: [dropoffStopId], references: [id])
+  coupon         Coupon?       @relation(fields: [couponId], references: [id])
+  items          BookingItem[]
+  payments       Payment[]
+  tripSeats      TripSeat[]
 
   @@index([userId])
   @@index([contactPhone])
@@ -285,6 +290,26 @@ model BookingItem {
 
   @@unique([bookingId, tripSeatId])
   @@map("booking_items")
+}
+
+/// F12, F31: mã giảm giá
+model Coupon {
+  id          Int       @id @default(autoincrement())
+  code        String    @unique
+  description String?
+  percent     Int? // giảm theo % (1–100)
+  amount      Int? // hoặc giảm số tiền cố định (VNĐ)
+  maxDiscount Int?      @map("max_discount")
+  minOrder    Int       @default(0) @map("min_order")
+  usageLimit  Int?      @map("usage_limit")
+  usedCount   Int       @default(0) @map("used_count") // gồm cả lượt đơn chờ thanh toán đang giữ
+  validFrom   DateTime  @map("valid_from")
+  validTo     DateTime  @map("valid_to")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  bookings    Booking[]
+
+  @@map("coupons")
 }
 
 model Payment {

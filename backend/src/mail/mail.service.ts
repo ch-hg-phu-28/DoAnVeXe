@@ -6,6 +6,8 @@ export interface MailInput {
   to: string;
   subject: string;
   html: string;
+  /** Ảnh nhúng vào nội dung: trong html dùng <img src="cid:<cid>"> */
+  images?: { cid: string; filename: string; content: Buffer }[];
 }
 
 /**
@@ -38,7 +40,13 @@ export class MailService {
       return false;
     }
     try {
-      await this.transport.sendMail({ from: this.from, to: m.to, subject: m.subject, html: m.html });
+      await this.transport.sendMail({
+        from: this.from,
+        to: m.to,
+        subject: m.subject,
+        html: m.html,
+        attachments: (m.images ?? []).map((i) => ({ cid: i.cid, filename: i.filename, content: i.content })),
+      });
       return true;
     } catch (e) {
       this.logger.error(`Gửi email tới ${m.to} lỗi: ${e instanceof Error ? e.message : e}`);

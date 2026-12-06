@@ -5,12 +5,13 @@ import { AuthUser } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { generateTicketCode, maskPhone } from '../common/ticket-code';
 import { CouponsService } from '../coupons/coupons.module';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SeatsGateway } from '../realtime/seats.gateway';
 import { quoteCancel } from './cancel-policy';
 import { CreateBookingDto, ListBookingsQuery } from './dto/booking.dto';
 import { HoldService } from './hold.service';
-import { renderTicketPdf } from './ticket.util';
+import { qrPng, renderTicketPdf, ticketEmailHtml, TicketView } from './ticket.util';
 
 export const MAX_SEATS_PER_BOOKING = 5;
 
@@ -36,6 +37,7 @@ export class BookingService {
     private readonly prisma: PrismaService,
     private readonly holds: HoldService,
     private readonly gateway: SeatsGateway,
+    private readonly mail: MailService,
     private readonly coupons: CouponsService,
     config: ConfigService,
   ) {
@@ -243,7 +245,8 @@ export class BookingService {
     if (status === BookingStatus.PAID) {
       await this.holds.forceRelease(booking.tripId, seatIds);
       this.gateway.emitSeats(booking.tripId, seatIds, 'SOLD');
-      // TODO (TV3): gửi email vé điện tử kèm mã QR cho booking.contactEmail.
+      // Gửi email không chặn kết quả thanh toán; lỗi chỉ ghi log (MailService cũng tự bắt lỗi SMTP)
+      this.sendTicketEmail(booking).catch((e) => this.logger.error(`Không gửi được email vé ${booking.code}: ${e instanceof Error ? e.message : e}`));
     } else if (booking.userId) {
       const released = await this.holds.release(booking.tripId, seatIds, booking.userId);
       this.gateway.emitSeats(booking.tripId, released, 'AVAILABLE');
@@ -277,7 +280,12 @@ export class BookingService {
     const allowed = b && ((user && this.canManage(b, user)) || (phone && b.contactPhone === phone));
     if (!b || !allowed) throw notFound('vé'); // không cho biết vé của người khác có tồn tại hay không
     if (b.status !== BookingStatus.PAID) throw new AppException(ErrorCode.CONFLICT, 'Chỉ tải được vé đã thanh toán', HttpStatus.CONFLICT);
-    return renderTicketPdf({
+    return renderTicketPdf(this.ticketData(b));
+  }
+
+  /** Dữ liệu in trên vé (PDF và email) */
+  private ticketData(b: BookingFull): TicketView {
+    return {
       code: b.code,
       status: b.status,
       totalAmount: b.totalAmount,
@@ -295,6 +303,16 @@ export class BookingService {
       pickupStop: b.pickupStop,
       dropoffStop: b.dropoffStop,
       seats: b.items.map((i) => ({ code: i.tripSeat.seat.code, passengerName: i.passengerName, price: i.price })),
+    };
+  }
+
+  /** F14: email vé điện tử có mã QR, gửi sau khi thanh toán thành công */
+  private async sendTicketEmail(b: BookingFull) {
+    await this.mail.send({
+      to: b.contactEmail,
+      subject: `Vé điện tử ${b.code} – ${b.trip.route.originCity} → ${b.trip.route.destinationCity}`,
+      html: ticketEmailHtml(this.ticketData(b)),
+      images: [{ cid: 'qr', filename: `qr-${b.code}.png`, content: await qrPng(b.code) }],
     });
   }
 

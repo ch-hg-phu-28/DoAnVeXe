@@ -259,7 +259,8 @@ button.link { background: none; border: 0; color: var(--primary); cursor: pointe
 @media (max-width: 720px) {
   .hide-sm { display: none; }
   .show-sm { display: inline; }
-  .user-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+  .header-inner { gap: 10px; }
+  .user-name { max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 }
 
 /* ======== Bản đủ 35 chức năng ======== */

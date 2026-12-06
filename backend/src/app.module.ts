@@ -1,6 +1,7 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
@@ -44,6 +45,8 @@ class HealthController {
       // Chỉ bật DISABLE_THROTTLE=true khi chạy kiểm thử tải/đồng thời trên máy dev
       skipIf: () => process.env.DISABLE_THROTTLE === 'true',
     }),
+    // F33: tác vụ tự động (nhắc lịch trước giờ chạy)
+    ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
     AuthModule,

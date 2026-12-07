@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BookingStatus, Prisma, Role, StopType, TripSeatStatus, TripStatus } from '@prisma/client';
+import { BookingChannel, BookingStatus, Prisma, Role, StopType, TripSeatStatus, TripStatus } from '@prisma/client';
 import { AuthUser } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { generateTicketCode, maskPhone } from '../common/ticket-code';
@@ -10,9 +10,9 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SeatsGateway } from '../realtime/seats.gateway';
 import { quoteCancel } from './cancel-policy';
-import { CreateBookingDto, ListBookingsQuery } from './dto/booking.dto';
+import { CounterBookingDto, CreateBookingDto, ListBookingsQuery } from './dto/booking.dto';
 import { HoldService } from './hold.service';
-import { qrPng, renderTicketPdf, ticketEmailHtml, TicketView } from './ticket.util';
+import { parseTicketCode, qrPng, renderTicketPdf, ticketEmailHtml, TicketView } from './ticket.util';
 
 export const MAX_SEATS_PER_BOOKING = 5;
 
@@ -24,6 +24,14 @@ const BOOKING_INCLUDE = {
   coupon: { select: { code: true } },
 } satisfies Prisma.BookingInclude;
 type BookingFull = Prisma.BookingGetPayload<{ include: typeof BOOKING_INCLUDE }>;
+
+/** actorId: người đang giữ ghế (khách hoặc nhân viên quầy); ownerId: chủ đơn (null với vé bán tại quầy) */
+interface CreateOpts {
+  actorId: number;
+  ownerId: number | null;
+  channel: BookingChannel;
+  soldById: number | null;
+}
 
 /** Đã thu tiền nhưng không giao được vé: ghế không còn hoặc mã giảm giá hết lượt */
 class CannotIssueError extends Error {}
@@ -117,6 +125,26 @@ export class BookingService {
   // ---------------- Đặt vé ----------------
 
   async createBooking(userId: number, dto: CreateBookingDto) {
+    return this.createInternal(dto, { actorId: userId, ownerId: userId, channel: BookingChannel.ONLINE, soldById: null });
+  }
+
+  /**
+   * F23: bán vé tại quầy, thu tiền mặt. Nhân viên giữ ghế trước (POST /trips/:id/holds) như khách,
+   * rồi tạo đơn không gắn tài khoản khách, ghi một khoản thanh toán tiền mặt và xuất vé ngay.
+   */
+  async counterSale(staffId: number, dto: CounterBookingDto) {
+    const created = await this.createInternal(
+      { ...dto, contactEmail: dto.contactEmail ?? '' },
+      { actorId: staffId, ownerId: null, channel: BookingChannel.COUNTER, soldById: staffId },
+    );
+    const booking = await this.prisma.booking.findUniqueOrThrow({ where: { code: created.code } });
+    await this.prisma.payment.create({
+      data: { bookingId: booking.id, provider: 'cash', txnRef: `${booking.code}-CASH`, amount: booking.totalAmount, status: 'SUCCESS', paidAt: new Date() },
+    });
+    return this.confirmPaid(booking.id);
+  }
+
+  private async createInternal(dto: CreateBookingDto, opts: CreateOpts) {
     if (dto.seatIds.length > MAX_SEATS_PER_BOOKING) {
       throw new AppException(ErrorCode.TOO_MANY_SEATS, `Mỗi đơn tối đa ${MAX_SEATS_PER_BOOKING} ghế`);
     }
@@ -124,7 +152,7 @@ export class BookingService {
     await this.assertStops(trip.routeId, dto.pickupStopId, dto.dropoffStopId);
 
     const holders = await this.holds.holders(dto.tripId, dto.seatIds);
-    const notMine = dto.seatIds.filter((_, i) => holders[i] !== userId);
+    const notMine = dto.seatIds.filter((_, i) => holders[i] !== opts.actorId);
     if (notMine.length) {
       throw new AppException(ErrorCode.SEAT_NOT_HELD, 'Hết thời gian giữ ghế hoặc ghế không do bạn giữ, vui lòng chọn lại', HttpStatus.CONFLICT, {
         seatIds: notMine,
@@ -154,7 +182,7 @@ export class BookingService {
     const quote = dto.couponCode ? await this.coupons.quote(dto.couponCode, subtotal) : null;
 
     // Giữ ghế lâu hơn thời hạn thanh toán để tiền về rồi ghế vẫn còn (khó khăn #13).
-    await this.holds.extend(dto.tripId, dto.seatIds, userId, this.paymentTtl + 120);
+    await this.holds.extend(dto.tripId, dto.seatIds, opts.actorId, this.paymentTtl + 120);
 
     const seatOrder = new Map(dto.seatIds.map((id, i) => [id, i]));
     const expiresAt = new Date(Date.now() + this.paymentTtl * 1000);
@@ -168,7 +196,9 @@ export class BookingService {
           return tx.booking.create({
             data: {
               code: generateTicketCode(),
-              userId,
+              userId: opts.ownerId,
+              channel: opts.channel,
+              soldById: opts.soldById,
               tripId: dto.tripId,
               pickupStopId: dto.pickupStopId,
               dropoffStopId: dto.dropoffStopId,
@@ -248,8 +278,8 @@ export class BookingService {
       this.gateway.emitSeats(booking.tripId, seatIds, 'SOLD');
       // Gửi email không chặn kết quả thanh toán; lỗi chỉ ghi log (MailService cũng tự bắt lỗi SMTP)
       this.sendTicketEmail(booking).catch((e) => this.logger.error(`Không gửi được email vé ${booking.code}: ${e instanceof Error ? e.message : e}`));
-    } else if (booking.userId) {
-      const released = await this.holds.release(booking.tripId, seatIds, booking.userId);
+    } else if (booking.userId ?? booking.soldById) {
+      const released = await this.holds.release(booking.tripId, seatIds, (booking.userId ?? booking.soldById)!);
       this.gateway.emitSeats(booking.tripId, released, 'AVAILABLE');
     }
     return this.view({ ...booking, status });
@@ -309,6 +339,7 @@ export class BookingService {
 
   /** F14: email vé điện tử có mã QR, gửi sau khi thanh toán thành công */
   private async sendTicketEmail(b: BookingFull) {
+    if (!b.contactEmail) return; // vé bán tại quầy, khách không để lại email
     await this.mail.send({
       to: b.contactEmail,
       subject: `Vé điện tử ${b.code} – ${b.trip.route.originCity} → ${b.trip.route.destinationCity}`,
@@ -331,8 +362,8 @@ export class BookingService {
           include: BOOKING_INCLUDE,
         });
       });
-      if (booking.userId) {
-        const released = await this.holds.release(booking.tripId, seatIds, booking.userId);
+      if (booking.userId ?? booking.soldById) {
+        const released = await this.holds.release(booking.tripId, seatIds, (booking.userId ?? booking.soldById)!);
         this.gateway.emitSeats(booking.tripId, released, 'AVAILABLE');
       }
       return this.view(updated);
@@ -364,7 +395,7 @@ export class BookingService {
       quote.refund,
       quote.fee,
     );
-    this.mail.send({ to: updated.contactEmail, ...m }).catch((e) => this.logger.error(`Không gửi được email hủy vé ${updated.code}: ${e instanceof Error ? e.message : e}`));
+    if (updated.contactEmail) this.mail.send({ to: updated.contactEmail, ...m }).catch((e) => this.logger.error(`Không gửi được email hủy vé ${updated.code}: ${e instanceof Error ? e.message : e}`));
     // TODO: gọi cổng thanh toán hoàn tiền quote.refund và cập nhật Payment → REFUNDED.
     return { ...this.view(updated), cancelFee: quote.fee, feePercent: quote.feePercent };
   }
@@ -377,6 +408,80 @@ export class BookingService {
       take: 200,
     });
     return rows.map((b) => this.view(b));
+  }
+
+  // ---------------- Quầy nhân viên (F23, F24) ----------------
+
+  /** Chuyến chạy trong một ngày (giờ Việt Nam), kèm số ghế đã bán, để nhân viên chọn chuyến bán vé / soát vé */
+  async tripsOfDay(date: string) {
+    const start = new Date(`${date}T00:00:00+07:00`);
+    if (Number.isNaN(start.getTime())) throw new AppException(ErrorCode.VALIDATION_FAILED, 'Ngày không hợp lệ');
+    const end = new Date(start.getTime() + 86_400_000);
+    const trips = await this.prisma.trip.findMany({
+      where: { departAt: { gte: start, lt: end } },
+      include: { route: true, bus: true, _count: { select: { tripSeats: true } } },
+      orderBy: { departAt: 'asc' },
+    });
+    const sold = await this.prisma.tripSeat.groupBy({
+      by: ['tripId'],
+      where: { tripId: { in: trips.map((t) => t.id) }, status: TripSeatStatus.SOLD },
+      _count: true,
+    });
+    const soldOf = new Map(sold.map((r) => [r.tripId, r._count]));
+    return trips.map((t) => ({
+      id: t.id,
+      departAt: t.departAt,
+      arriveAt: t.arriveAt,
+      basePrice: t.basePrice,
+      status: t.status,
+      originCity: t.route.originCity,
+      destinationCity: t.route.destinationCity,
+      busType: t.bus.busType,
+      plateNumber: t.bus.plateNumber,
+      totalSeats: t._count.tripSeats,
+      soldSeats: soldOf.get(t.id) ?? 0,
+    }));
+  }
+
+  /** F24: danh sách hành khách đã thanh toán của chuyến, kèm trạng thái lên xe */
+  async manifest(tripId: number) {
+    const trip = await this.prisma.trip.findUnique({ where: { id: tripId }, include: { route: true, bus: true } });
+    if (!trip) throw notFound('chuyến');
+    const items = await this.prisma.bookingItem.findMany({
+      where: { booking: { tripId, status: BookingStatus.PAID } },
+      include: { tripSeat: { include: { seat: true } }, booking: { include: { pickupStop: true, dropoffStop: true } } },
+      orderBy: { tripSeat: { seat: { code: 'asc' } } },
+    });
+    return {
+      trip: { id: trip.id, departAt: trip.departAt, originCity: trip.route.originCity, destinationCity: trip.route.destinationCity, busType: trip.bus.busType, plateNumber: trip.bus.plateNumber },
+      total: items.length,
+      checkedIn: items.filter((i) => i.checkedInAt).length,
+      passengers: items.map((i) => ({
+        itemId: i.id,
+        code: i.booking.code,
+        seat: i.tripSeat.seat.code,
+        name: i.passengerName ?? i.booking.contactName,
+        phone: i.booking.contactPhone,
+        channel: i.booking.channel,
+        pickup: i.booking.pickupStop.name,
+        dropoff: i.booking.dropoffStop.name,
+        checkedInAt: i.checkedInAt,
+      })),
+    };
+  }
+
+  /** F24: soát vé lên xe bằng mã vé hoặc nội dung QR (DVX|<mã>). Soát lại vé đã soát thì báo alreadyCheckedIn. */
+  async checkIn(raw: string) {
+    const code = parseTicketCode(raw);
+    const b = await this.prisma.booking.findUnique({ where: { code }, include: BOOKING_INCLUDE });
+    if (!b) throw notFound(`vé ${code}`);
+    if (b.status !== BookingStatus.PAID) {
+      throw new AppException(ErrorCode.CONFLICT, `Vé ${code} chưa thanh toán hoặc đã hủy`, HttpStatus.CONFLICT);
+    }
+    const already = b.items.every((i) => i.checkedInAt);
+    if (!already) await this.prisma.bookingItem.updateMany({ where: { bookingId: b.id, checkedInAt: null }, data: { checkedInAt: new Date() } });
+    const fresh = await this.prisma.booking.findUniqueOrThrow({ where: { id: b.id }, include: BOOKING_INCLUDE });
+    return { alreadyCheckedIn: already, ticket: this.view(fresh) };
   }
 
   /** Dùng cho module thanh toán: lấy đơn của chính người dùng để tạo thanh toán. */
@@ -429,6 +534,7 @@ export class BookingService {
       refundAmount: b.refundAmount,
       expiresAt: b.expiresAt,
       createdAt: b.createdAt,
+      channel: b.channel,
       contactName: b.contactName,
       contactPhone: publicView ? maskPhone(b.contactPhone) : b.contactPhone,
       contactEmail: publicView ? undefined : b.contactEmail,
@@ -443,7 +549,13 @@ export class BookingService {
       },
       pickupStop: { id: b.pickupStop.id, name: b.pickupStop.name, address: b.pickupStop.address },
       dropoffStop: { id: b.dropoffStop.id, name: b.dropoffStop.name, address: b.dropoffStop.address },
-      seats: b.items.map((i) => ({ seatId: i.tripSeat.seatId, code: i.tripSeat.seat.code, passengerName: i.passengerName, price: i.price })),
+      seats: b.items.map((i) => ({
+        seatId: i.tripSeat.seatId,
+        code: i.tripSeat.seat.code,
+        passengerName: i.passengerName,
+        price: i.price,
+        checkedInAt: i.checkedInAt,
+      })),
     };
   }
 }

@@ -1,4 +1,4 @@
-import { qrContent, qrPng, renderTicketPdf, ticketEmailHtml, vnd } from './ticket.util';
+import { parseTicketCode, qrContent, qrPng, renderTicketPdf, ticketEmailHtml, vnd } from './ticket.util';
 
 const ticket = {
   code: 'VEABCD1234',
@@ -62,5 +62,13 @@ describe('email vé có QR (F14)', () => {
     const html = ticketEmailHtml({ ...ticket, contactName: '<script>x</script>' });
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
+  });
+});
+
+describe('parseTicketCode (F24 soát vé)', () => {
+  it('đọc được nội dung QR và mã gõ tay', () => {
+    expect(parseTicketCode(qrContent('VEABCD1234'))).toBe('VEABCD1234');
+    expect(parseTicketCode('  veabcd1234 ')).toBe('VEABCD1234');
+    expect(parseTicketCode('dvx|veabcd1234')).toBe('VEABCD1234');
   });
 });

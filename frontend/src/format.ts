@@ -59,3 +59,13 @@ export const dayShift = (fromIso: string, toIso: string) =>
 /** Link mở điểm đón/trả trên Google Maps (F11) */
 export const mapsLink = (s: { name: string; address: string }) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.name} ${s.address}`)}`;
+
+/** Trạng thái đơn đặt vé */
+export const STATUS: Record<string, { label: string; color: string }> = {
+  PENDING_PAYMENT: { label: 'Chờ thanh toán', color: 'gold' },
+  PAID: { label: 'Đã thanh toán', color: 'green' },
+  CANCELLED: { label: 'Đã hủy', color: 'default' },
+  EXPIRED: { label: 'Hết hạn thanh toán', color: 'default' },
+  PAYMENT_FAILED: { label: 'Thanh toán lỗi', color: 'red' },
+  NEEDS_REFUND: { label: 'Chờ hoàn tiền', color: 'volcano' },
+};

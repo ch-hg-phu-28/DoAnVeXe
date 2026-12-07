@@ -71,3 +71,72 @@ export interface TripSummary {
   destinationCity: string;
   availableSeats: number;
 }
+
+/** Chi tiết chuyến (GET /trips/:id) */
+export interface TripDetail {
+  id: number;
+  routeId: number;
+  departAt: string;
+  arriveAt: string;
+  basePrice: number;
+  status: string;
+  route: { originCity: string; destinationCity: string; durationMinutes: number | null; stops: Stop[] };
+  bus: { busType: string; plateNumber: string };
+}
+
+/** Trạng thái ghế trên sơ đồ (F08) */
+export type SeatStatus = 'AVAILABLE' | 'HELD' | 'HELD_BY_ME' | 'SOLD' | 'BLOCKED';
+
+export interface Seat {
+  seatId: number;
+  code: string;
+  floor: number;
+  rowNo: number;
+  colNo: number;
+  status: SeatStatus;
+}
+
+/** GET /trips/:id/seats */
+export interface SeatMap {
+  trip: { id: number; departAt: string; arriveAt: string; basePrice: number; busType: string; originCity: string; destinationCity: string; status: string };
+  layout: { floors: number; rows: number; cols: number };
+  holdTtlSeconds: number;
+  seats: Seat[];
+}
+
+/** Ghế đã giữ + điểm đón/trả, chuyển từ sơ đồ ghế sang trang nhập thông tin (F09, F11) */
+export interface PickedSeats {
+  tripId: number;
+  seatIds: number[];
+  seatCodes: string[];
+  price: number;
+  pickupStopId: number;
+  dropoffStopId: number;
+  /** Hết hạn giữ ghế (ms) */
+  expiresAt: number;
+}
+
+export type BookingStatus = 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'EXPIRED' | 'PAYMENT_FAILED' | 'NEEDS_REFUND';
+
+/** Đơn đặt vé backend trả về (POST /bookings, GET /bookings/me, POST /bookings/lookup) */
+export interface Booking {
+  code: string;
+  status: BookingStatus;
+  subtotal: number;
+  discountAmount: number;
+  couponCode: string | null;
+  totalAmount: number;
+  refundAmount: number | null;
+  expiresAt: string;
+  createdAt: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail?: string;
+  trip: { id: number; departAt: string; arriveAt: string; originCity: string; destinationCity: string; busType: string; plateNumber: string };
+  pickupStop: { id: number; name: string; address: string };
+  dropoffStop: { id: number; name: string; address: string };
+  seats: { seatId: number; code: string; passengerName: string | null; price: number }[];
+  /** Có khi vừa hủy vé đã thanh toán */
+  cancelFee?: number;
+  feePercent?: number;
+}

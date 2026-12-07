@@ -1,11 +1,12 @@
 import { CarOutlined, CloseOutlined, CloudOutlined, LeftOutlined, MoonOutlined, RightOutlined, SunOutlined, SwapRightOutlined } from '@ant-design/icons';
-import { Checkbox, Collapse, Empty, Radio, Skeleton, Slider } from 'antd';
+import { Checkbox, Collapse, Empty, Radio, Skeleton, Slider, Spin, Tabs } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { SearchBar } from '../components/SearchBar';
-import { addDays, dayShift, duration, fmtDate, fmtTime, fmtYmd, hourVN, money, vnToday } from '../format';
-import type { TripSummary } from '../types';
+import { SeatSelector } from '../components/SeatSelector';
+import { addDays, addMinutes, dayShift, duration, fmtDate, fmtTime, fmtYmd, hourVN, mapsLink, money, vnToday } from '../format';
+import type { TripDetail, TripSummary } from '../types';
 
 /** Khung giờ khởi hành (giờ Việt Nam) */
 const TIME_SLOTS = [
@@ -21,6 +22,72 @@ const inSlot = (iso: string, slot: string) => {
 };
 
 type Sort = 'time' | 'price' | 'seats';
+type InfoTab = 'stops' | 'bus' | 'policy';
+
+/** F07: chi tiết chuyến – lộ trình, điểm đón/trả có giờ dự kiến, thông tin xe, chính sách hủy */
+function TripInfo({ tripId, tab, onTab }: { tripId: number; tab: InfoTab; onTab: (t: InfoTab) => void }) {
+  const [d, setD] = useState<TripDetail | null>(null);
+  useEffect(() => {
+    api<TripDetail>(`/trips/${tripId}`).then(setD).catch(() => undefined);
+  }, [tripId]);
+  if (!d)
+    return (
+      <div className="trip-info">
+        <Spin />
+      </div>
+    );
+  return (
+    <div className="trip-info">
+      <Tabs
+        size="small"
+        activeKey={tab}
+        onChange={(k) => onTab(k as InfoTab)}
+        items={[
+          {
+            key: 'stops',
+            label: 'Điểm đón / trả',
+            children: (
+              <ol className="route-steps">
+                {d.route.stops.map((s) => (
+                  <li key={s.id}>
+                    <b>{fmtTime(addMinutes(d.departAt, s.offsetMinutes))}</b> {s.type === 'DROPOFF' ? 'Trả' : s.type === 'PICKUP' ? 'Đón' : 'Đón / trả'} · {s.name}
+                    <small>
+                      {s.address} ·{' '}
+                      <a href={mapsLink(s)} target="_blank" rel="noreferrer">
+                        Xem bản đồ
+                      </a>
+                    </small>
+                  </li>
+                ))}
+              </ol>
+            ),
+          },
+          {
+            key: 'bus',
+            label: 'Thông tin xe',
+            children: (
+              <p className="muted">
+                {d.bus.busType} · Biển số {d.bus.plateNumber}
+                {d.route.durationMinutes ? ` · Thời gian đi khoảng ${duration(d.departAt, addMinutes(d.departAt, d.route.durationMinutes))}` : ''}
+              </p>
+            ),
+          },
+          {
+            key: 'policy',
+            label: 'Chính sách hủy',
+            children: (
+              <ul className="policy">
+                <li>Hủy trước giờ chạy từ 24 giờ: phí 10%. Từ 4 đến dưới 24 giờ: phí 30%. Dưới 4 giờ: không hủy được.</li>
+                <li>Có mặt tại điểm đón trước 30 phút. Mang theo mã vé hoặc mã QR.</li>
+                <li>Hành lý: 20 kg ký gửi và 1 túi xách nhỏ. Trẻ từ 5 tuổi mua vé riêng.</li>
+              </ul>
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
+}
 
 const countBy = <T,>(list: T[], key: (x: T) => string | string[]) => {
   const m = new Map<string, number>();
@@ -35,6 +102,8 @@ export function SearchResults() {
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
   const date = params.get('date') ?? vnToday();
+  // Chatbot (F21) gửi kèm ?trip= để mở sẵn sơ đồ ghế của chuyến đó
+  const wantTrip = Number(params.get('trip')) || null;
 
   const [trips, setTrips] = useState<TripSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +113,14 @@ export function SearchResults() {
   const [price, setPrice] = useState<[number, number] | null>(null);
   const [sort, setSort] = useState<Sort>('time');
   const [showFilters, setShowFilters] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(wantTrip);
+  const [info, setInfo] = useState<{ id: number; tab: InfoTab } | null>(null);
 
   useEffect(() => {
     setTrips(null);
     setError(null);
+    setOpenId(wantTrip);
+    setInfo(null);
     if (!from || !to) {
       setTrips([]);
       return;
@@ -58,7 +131,7 @@ export function SearchResults() {
         setPrice(null);
       })
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Không tải được danh sách chuyến'));
-  }, [from, to, date]);
+  }, [from, to, date, wantTrip]);
 
   // Dải 7 ngày quanh ngày đang xem, kèm giá thấp nhất mỗi ngày
   const days = useMemo(() => {
@@ -292,8 +365,11 @@ export function SearchResults() {
           {trips && !from && <Empty description="Nhập điểm đi, điểm đến và ngày đi để tìm chuyến" />}
           {trips && from && !shown.length && <Empty description={trips.length ? 'Không có chuyến khớp bộ lọc' : 'Không có chuyến nào trong ngày này. Thử ngày khác nhé.'} />}
 
-          {shown.map((t) => (
-            <article key={t.id} className="trip-card">
+          {shown.map((t) => {
+            const infoTab = info?.id === t.id ? info.tab : null;
+            const openTab = (tab: InfoTab) => setInfo(infoTab === tab ? null : { id: t.id, tab });
+            return (
+            <article key={t.id} className={`trip-card ${openId === t.id ? 'open' : ''}`}>
               <div className="trip-main">
                 <div className="trip-op">
                   <h3>{t.operatorName}</h3>
@@ -326,10 +402,37 @@ export function SearchResults() {
                   <span className="from">Giá từ</span>
                   <b>{money(t.basePrice)}</b>
                   <span className={`seats-left ${t.availableSeats <= 5 ? 'low' : ''}`}>Còn {t.availableSeats} chỗ</span>
+                  <div className="trip-btns">
+                    <button className={openId === t.id ? 'btn-outline' : 'btn-primary'} disabled={!t.availableSeats && openId !== t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}>
+                      {openId === t.id ? 'Đóng' : t.availableSeats ? 'Chọn ghế' : 'Hết chỗ'}
+                    </button>
+                  </div>
                 </div>
               </div>
+              <div className="trip-foot">
+                <div className="trip-links" role="group" aria-label="Thông tin chuyến">
+                  {(
+                    [
+                      ['stops', 'Điểm đón / trả'],
+                      ['bus', 'Thông tin xe'],
+                      ['policy', 'Chính sách hủy'],
+                    ] as [InfoTab, string][]
+                  ).map(([k, label]) => (
+                    <button key={k} type="button" className={infoTab === k ? 'on' : ''} aria-expanded={infoTab === k} onClick={() => openTab(k)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="trip-tags">
+                  <span className="tag-soft blue">Xác nhận ngay</span>
+                  <span className="tag-soft blue">Có thể hủy</span>
+                </div>
+              </div>
+              {infoTab && <TripInfo tripId={t.id} tab={infoTab} onTab={(tab) => setInfo({ id: t.id, tab })} />}
+              {openId === t.id && <SeatSelector tripId={t.id} busType={t.busType} departAt={t.departAt} />}
             </article>
-          ))}
+            );
+          })}
         </main>
       </div>
     </>

@@ -4,6 +4,9 @@
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 const TOKEN_KEY = 'access_token';
 
+/** Địa chỉ gốc của backend (bỏ /api) – dùng cho kênh realtime Socket.IO */
+export const SERVER_ORIGIN = new URL(BASE_URL, window.location.href).origin;
+
 export class ApiError extends Error {
   code: string;
   status: number;

@@ -12,6 +12,7 @@ import { Footer, Header } from './components/Header';
 import { NotifyBridge } from './notify';
 import { Account, ForgotPassword, ResetPassword } from './pages/Account';
 import { Admin } from './pages/Admin';
+import { Checkout } from './pages/Checkout';
 import { Home } from './pages/Home';
 import { Placeholder, PENDING_PATHS } from './pages/Placeholder';
 import { SearchResults } from './pages/SearchResults';
@@ -30,6 +31,7 @@ function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/tim-chuyen" element={<SearchResults />} />
+            <Route path="/dat-ve" element={<Checkout />} />
             <Route path="/tai-khoan" element={<Account />} />
             <Route path="/quen-mat-khau" element={<ForgotPassword />} />
             <Route path="/dat-lai-mat-khau" element={<ResetPassword />} />

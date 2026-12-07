@@ -14,6 +14,8 @@ import { Account, ForgotPassword, ResetPassword } from './pages/Account';
 import { Admin } from './pages/Admin';
 import { Checkout } from './pages/Checkout';
 import { Home } from './pages/Home';
+import { Lookup } from './pages/Lookup';
+import { MyTickets } from './pages/MyTickets';
 import { Payment } from './pages/Payment';
 import { Placeholder, PENDING_PATHS } from './pages/Placeholder';
 import { SearchResults } from './pages/SearchResults';
@@ -34,6 +36,8 @@ function App() {
             <Route path="/tim-chuyen" element={<SearchResults />} />
             <Route path="/dat-ve" element={<Checkout />} />
             <Route path="/thanh-toan" element={<Payment />} />
+            <Route path="/ve-cua-toi" element={<MyTickets />} />
+            <Route path="/tra-cuu" element={<Lookup />} />
             <Route path="/tai-khoan" element={<Account />} />
             <Route path="/quen-mat-khau" element={<ForgotPassword />} />
             <Route path="/dat-lai-mat-khau" element={<ResetPassword />} />

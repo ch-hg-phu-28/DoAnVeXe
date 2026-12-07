@@ -65,3 +65,33 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   }
   return json.data as T;
 }
+
+/** Tải file (vé PDF) có kèm token đăng nhập */
+export async function download(path: string, filename: string) {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, { headers });
+  } catch {
+    throw new ApiError('NETWORK', 'Không kết nối được máy chủ. Kiểm tra backend đã chạy chưa.', 0);
+  }
+  if (!res.ok) {
+    let msg = `Không tải được file (${res.status})`;
+    try {
+      msg = (await res.json()).error?.message ?? msg;
+    } catch {
+      /* không phải JSON */
+    }
+    throw new ApiError('DOWNLOAD', msg, res.status);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 
 /** Các trang đã có trong menu nhưng chưa tới ngày làm (theo bản phân công). Làm xong thì thay bằng trang thật trong main.tsx. */
 const PENDING: Record<string, { title: string; plan: string }> = {
-  '/nhan-vien': { title: 'Quầy nhân viên', plan: 'F23, F24 – TV1 ngày 19–20' },
 };
 
 export function Placeholder() {

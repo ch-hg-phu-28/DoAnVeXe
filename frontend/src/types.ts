@@ -129,13 +129,16 @@ export interface Booking {
   refundAmount: number | null;
   expiresAt: string;
   createdAt: string;
+  /** ONLINE: khách tự đặt · COUNTER: nhân viên bán tại quầy (F23) */
+  channel?: 'ONLINE' | 'COUNTER';
   contactName: string;
   contactPhone: string;
   contactEmail?: string;
   trip: { id: number; departAt: string; arriveAt: string; originCity: string; destinationCity: string; busType: string; plateNumber: string };
   pickupStop: { id: number; name: string; address: string };
   dropoffStop: { id: number; name: string; address: string };
-  seats: { seatId: number; code: string; passengerName: string | null; price: number }[];
+  /** checkedInAt: lúc soát vé lên xe (F24) */
+  seats: { seatId: number; code: string; passengerName: string | null; price: number; checkedInAt?: string | null }[];
   /** Có khi vừa hủy vé đã thanh toán */
   cancelFee?: number;
   feePercent?: number;

@@ -14,6 +14,7 @@ import { Account, ForgotPassword, ResetPassword } from './pages/Account';
 import { Admin } from './pages/Admin';
 import { Home } from './pages/Home';
 import { Placeholder, PENDING_PATHS } from './pages/Placeholder';
+import { SearchResults } from './pages/SearchResults';
 import { Support } from './pages/Support';
 import './styles.css';
 
@@ -28,6 +29,7 @@ function App() {
         <main className="app-main">
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/tim-chuyen" element={<SearchResults />} />
             <Route path="/tai-khoan" element={<Account />} />
             <Route path="/quen-mat-khau" element={<ForgotPassword />} />
             <Route path="/dat-lai-mat-khau" element={<ResetPassword />} />

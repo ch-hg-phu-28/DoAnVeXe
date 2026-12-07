@@ -18,3 +18,44 @@ export const fmtTime = (iso: string) =>
 
 /** "350.000đ" */
 export const money = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
+
+/** "T6, 21/11/2026" theo giờ Việt Nam */
+export const fmtDate = (iso: string) =>
+  new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: TZ }).format(new Date(iso));
+
+/** Ngày hôm nay theo giờ Việt Nam, dạng YYYY-MM-DD */
+export const vnToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+
+/** Cộng n ngày vào chuỗi YYYY-MM-DD */
+export const addDays = (ymd: string, n: number) => {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** "Thứ Sáu, 21/11/2026" từ YYYY-MM-DD */
+export const fmtYmd = (ymd: string) =>
+  new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`));
+
+/** "6 giờ 30 phút" giữa 2 thời điểm */
+export const duration = (from: string, to: string) => {
+  const m = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 60000);
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} giờ ${m % 60} phút` : `${h} giờ`;
+};
+
+/** Giờ (0–23) theo giờ Việt Nam */
+export const hourVN = (iso: string) => (new Date(iso).getUTCHours() + 7) % 24;
+
+export const addMinutes = (iso: string, minutes: number) => new Date(new Date(iso).getTime() + minutes * 60000).toISOString();
+
+/** Ngày (theo giờ Việt Nam) của một thời điểm, dạng YYYY-MM-DD */
+export const vnYmd = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(iso));
+
+/** Số ngày chênh giữa 2 thời điểm theo lịch Việt Nam (chuyến qua đêm đến ngày hôm sau = 1) */
+export const dayShift = (fromIso: string, toIso: string) =>
+  Math.round((Date.parse(`${vnYmd(toIso)}T00:00:00Z`) - Date.parse(`${vnYmd(fromIso)}T00:00:00Z`)) / 86_400_000);
+
+/** Link mở điểm đón/trả trên Google Maps (F11) */
+export const mapsLink = (s: { name: string; address: string }) =>
+  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.name} ${s.address}`)}`;

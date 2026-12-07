@@ -37,3 +37,37 @@ export interface ChatTrip {
   basePrice: number;
   availableSeats: number;
 }
+
+/** Điểm đón/trả của tuyến (GET /routes, GET /trips/:id) */
+export interface Stop {
+  id: number;
+  name: string;
+  address: string;
+  type: 'PICKUP' | 'DROPOFF' | 'BOTH';
+  orderNo: number;
+  /** Số phút so với giờ xuất bến */
+  offsetMinutes: number;
+}
+
+/** GET /routes */
+export interface RouteInfo {
+  id: number;
+  originCity: string;
+  destinationCity: string;
+  durationMinutes: number | null;
+  isActive: boolean;
+  stops: Stop[];
+}
+
+/** F05: một dòng kết quả GET /trips?from=&to=&date= */
+export interface TripSummary {
+  id: number;
+  departAt: string;
+  arriveAt: string;
+  basePrice: number;
+  busType: string;
+  operatorName: string;
+  originCity: string;
+  destinationCity: string;
+  availableSeats: number;
+}

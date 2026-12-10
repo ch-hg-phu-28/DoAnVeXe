@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma, TripSeatStatus } from '@prisma/client';
 import { Matches } from 'class-validator';
+import ExcelJS from 'exceljs';
 import { AppException, ErrorCode } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -27,6 +28,9 @@ const isRealDay = (ymd: string) => !Number.isNaN(vnStart(ymd).getTime()) && vnYm
 const VN_DAY = "to_char(t.depart_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')";
 /** Tỉ lệ phần trăm, làm tròn 1 chữ số */
 export const pct = (part: number, total: number) => (total ? Math.round((part / total) * 1000) / 10 : 0);
+
+const CHANNEL_LABEL: Record<string, string> = { ONLINE: 'Đặt online', COUNTER: 'Bán tại quầy' };
+const TRIP_STATUS_LABEL: Record<string, string> = { SCHEDULED: 'Đã lên lịch', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy' };
 
 type GroupRow = { name: string; revenue: bigint; bookings: bigint; tickets: bigint };
 
@@ -137,5 +141,68 @@ export class StatsService {
         };
       }),
     };
+  }
+
+  /** F30: xuất thống kê ra file Excel, mỗi nhóm số liệu một trang tính */
+  async excel(q: StatsQuery): Promise<Buffer> {
+    const s = await this.stats(q);
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'DatVeXe';
+    const sheet = (name: string, columns: Partial<ExcelJS.Column>[], rows: Record<string, unknown>[], moneyCols: string[] = []) => {
+      const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
+      ws.columns = columns;
+      ws.addRows(rows);
+      const head = ws.getRow(1);
+      head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B7A5E' } };
+      for (const k of moneyCols) ws.getColumn(k).numFmt = '#,##0';
+      return ws;
+    };
+    const dmy = (ymd: string) => ymd.split('-').reverse().join('/');
+    sheet(
+      'Tổng quan',
+      [{ header: 'Chỉ số', key: 'k', width: 34 }, { header: 'Giá trị', key: 'v', width: 20 }],
+      [
+        { k: 'Từ ngày', v: dmy(s.from) },
+        { k: 'Đến ngày', v: dmy(s.to) },
+        { k: 'Doanh thu (VNĐ)', v: s.revenue },
+        { k: 'Tổng giảm giá (VNĐ)', v: s.discount },
+        { k: 'Số đơn đã thanh toán', v: s.bookings },
+        { k: 'Số vé (ghế) đã bán', v: s.tickets },
+        { k: 'Số chuyến', v: s.trips },
+        { k: 'Ghế đã bán / tổng ghế', v: `${s.sold}/${s.seats}` },
+        { k: 'Tỉ lệ lấp đầy (%)', v: s.occupancy },
+        { k: 'Đơn hủy sau khi thanh toán', v: s.cancelled },
+        { k: 'Tiền hoàn cho đơn hủy (VNĐ)', v: s.refunded },
+        { k: 'Tỉ lệ hủy (%)', v: s.cancelRate },
+      ],
+      ['v'],
+    );
+    const groupCols = (head: string): Partial<ExcelJS.Column>[] => [
+      { header: head, key: 'name', width: 34 },
+      { header: 'Doanh thu (VNĐ)', key: 'revenue', width: 18 },
+      { header: 'Số đơn', key: 'bookings', width: 10 },
+      { header: 'Số vé', key: 'tickets', width: 10 },
+    ];
+    sheet('Theo ngày', groupCols('Ngày'), s.byDay.map((d) => ({ ...d, name: dmy(d.day) })), ['revenue']);
+    sheet('Theo tuyến', groupCols('Tuyến'), s.byRoute.map((r) => ({ ...r, name: r.route })), ['revenue']);
+    sheet('Theo nhà xe', groupCols('Nhà xe'), s.byOperator, ['revenue']);
+    sheet('Theo kênh bán', groupCols('Kênh bán'), s.byChannel.map((c) => ({ ...c, name: CHANNEL_LABEL[c.name] ?? c.name })), ['revenue']);
+    const when = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
+    sheet(
+      'Lấp đầy theo chuyến',
+      [
+        { header: 'Mã chuyến', key: 'id', width: 10 },
+        { header: 'Khởi hành', key: 'when', width: 18 },
+        { header: 'Tuyến', key: 'route', width: 34 },
+        { header: 'Loại xe', key: 'busType', width: 22 },
+        { header: 'Trạng thái', key: 'statusText', width: 12 },
+        { header: 'Đã bán', key: 'sold', width: 9 },
+        { header: 'Tổng ghế', key: 'total', width: 9 },
+        { header: 'Lấp đầy (%)', key: 'occupancy', width: 11 },
+      ],
+      s.tripRows.map((t) => ({ ...t, when: when.format(t.departAt), statusText: TRIP_STATUS_LABEL[t.status] ?? t.status })),
+    );
+    return Buffer.from(await wb.xlsx.writeBuffer());
   }
 }

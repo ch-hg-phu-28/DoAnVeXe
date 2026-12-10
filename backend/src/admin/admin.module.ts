@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
@@ -54,6 +55,15 @@ export class AdminController {
   @Get('stats')
   stats(@Query() q: StatsQuery) {
     return this.statsService.stats(q);
+  }
+
+  /** F30: tải thống kê dạng Excel (.xlsx), cùng khoảng ngày và cách tính với /admin/stats */
+  @Get('stats/export')
+  async statsExcel(@Query() q: StatsQuery, @Res() res: Response) {
+    const buf = await this.statsService.excel(q);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="thong-ke-${q.from}_${q.to}.xlsx"`);
+    res.end(buf);
   }
 
   /** F33: hộp thư thử nghiệm – 100 email server gửi gần nhất (mới nhất trước) */

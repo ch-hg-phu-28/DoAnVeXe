@@ -1,8 +1,9 @@
-// Kiểm thử API ngày 19: F30 thống kê doanh thu theo ngày/tuyến, tỉ lệ lấp đầy theo chuyến.
+// Kiểm thử API ngày 19–20: F30 thống kê doanh thu theo ngày/tuyến, tỉ lệ lấp đầy theo chuyến, xuất Excel.
 // Chạy server trước, rồi trong thư mục backend:
 //   node scripts/test-thong-ke.mjs
 // Số liệu API được so với cách tính độc lập từ database (đọc bằng Prisma). Script tạo vài đơn thử trên database máy dev.
 import { PrismaClient } from '@prisma/client';
+import ExcelJS from 'exceljs';
 
 const API = process.env.API_URL ?? 'http://localhost:3000/api';
 const db = new PrismaClient();
@@ -97,6 +98,20 @@ for (const [q, name] of [
 }
 const one = await call('GET', `/admin/stats?from=${day}&to=${day}`, undefined, admin);
 check('xem 1 ngày (from = to) → 1 dòng theo ngày', [one.status, one.data?.byDay.length], [200, 1]);
+
+// Ngày 20: xuất Excel cùng số liệu với /admin/stats
+const xr = await fetch(`${API}/admin/stats/export?from=${from}&to=${to}`, { headers: { Authorization: `Bearer ${admin}` } });
+check('xuất Excel → 200, đúng loại file và tên file', [xr.status, xr.headers.get('content-type'), xr.headers.get('content-disposition')], [200, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `attachment; filename="thong-ke-${from}_${to}.xlsx"`]);
+const wb = new ExcelJS.Workbook();
+await wb.xlsx.load(Buffer.from(await xr.arrayBuffer()));
+check('đủ 6 trang tính', wb.worksheets.map((w) => w.name), ['Tổng quan', 'Theo ngày', 'Theo tuyến', 'Theo nhà xe', 'Theo kênh bán', 'Lấp đầy theo chuyến']);
+const cell = (ws, label) => ws.getColumn(1).values.indexOf(label);
+const sum = wb.getWorksheet('Tổng quan');
+check('Excel: doanh thu, số vé, tỉ lệ lấp đầy khớp API', [sum.getCell(cell(sum, 'Doanh thu (VNĐ)'), 2).value, sum.getCell(cell(sum, 'Số vé (ghế) đã bán'), 2).value, sum.getCell(cell(sum, 'Tỉ lệ lấp đầy (%)'), 2).value], [s.revenue, s.tickets, s.occupancy]);
+check('Excel: số dòng theo ngày và theo chuyến khớp API', [wb.getWorksheet('Theo ngày').rowCount - 1, wb.getWorksheet('Lấp đầy theo chuyến').rowCount - 1], [s.byDay.length, s.tripRows.length]);
+check('Excel: kênh bán ghi bằng chữ', wb.getWorksheet('Theo kênh bán').getColumn(1).values.slice(2).includes('Đặt online'), true);
+check('xuất Excel: khách thường → 403', (await fetch(`${API}/admin/stats/export?from=${from}&to=${to}`, { headers: { Authorization: `Bearer ${token}` } })).status, 403);
+check('xuất Excel: ngày sai → 400', (await fetch(`${API}/admin/stats/export?from=2026-02-30&to=2026-03-01`, { headers: { Authorization: `Bearer ${admin}` } })).status, 400);
 
 await db.$disconnect();
 console.log(`\nKết quả: ${pass}/${pass + fail} đạt`);

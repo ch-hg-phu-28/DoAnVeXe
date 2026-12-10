@@ -12,6 +12,8 @@ import {
   IsString,
   Length,
   Matches,
+  Max,
+  Min,
 } from 'class-validator';
 
 export class HoldSeatsDto {
@@ -91,4 +93,10 @@ export class LookupBookingDto {
 export class ListBookingsQuery {
   @IsOptional() @IsEnum(BookingStatus) status?: BookingStatus;
   @IsOptional() @Type(() => Number) @IsInt() tripId?: number;
+}
+
+/** F20: đánh giá chuyến đi */
+export class ReviewDto {
+  @IsInt() @Min(1) @Max(5) rating: number;
+  @IsOptional() @IsString() @Length(0, 1000) comment?: string;
 }

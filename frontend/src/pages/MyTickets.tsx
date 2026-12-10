@@ -1,5 +1,5 @@
 import { DownloadOutlined } from '@ant-design/icons';
-import { Empty, Popconfirm, Segmented, Skeleton, Tooltip } from 'antd';
+import { Empty, Input, Modal, Popconfirm, Rate, Segmented, Skeleton, Tooltip } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api, download } from '../api';
@@ -18,11 +18,17 @@ function cancelQuote(b: Booking) {
   return { feePercent, fee, refund: b.totalAmount - fee };
 }
 
-/** F16: danh sách vé của khách đã đăng nhập – lọc sắp đi / đã đi, thanh toán tiếp, tải vé PDF, hủy vé */
+const RATE_TEXT = ['Rất tệ', 'Chưa tốt', 'Bình thường', 'Tốt', 'Rất tốt'];
+
+/** F16: danh sách vé của khách đã đăng nhập – lọc sắp đi / đã đi, thanh toán tiếp, tải vé PDF, hủy vé; F20: đánh giá chuyến đã đi */
 export function MyTickets() {
   const { user, ready, requireLogin } = useAuth();
   const [list, setList] = useState<Booking[] | null>(null);
   const [tab, setTab] = useState<'upcoming' | 'past' | 'all'>('upcoming');
+  const [reviewing, setReviewing] = useState<Booking | null>(null);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [sending, setSending] = useState(false);
 
   const load = useCallback(() => {
     api<Booking[]>('/bookings/me')
@@ -44,6 +50,27 @@ export function MyTickets() {
       load();
     } catch (e) {
       message.error(e instanceof ApiError ? e.message : 'Không hủy được vé');
+    }
+  };
+
+  const openReview = (b: Booking) => {
+    setRating(5);
+    setComment('');
+    setReviewing(b);
+  };
+
+  const sendReview = async () => {
+    if (!reviewing || !rating) return;
+    setSending(true);
+    try {
+      await api(`/bookings/${reviewing.code}/review`, { method: 'POST', body: { rating, comment: comment.trim() || undefined } });
+      message.success('Cảm ơn bạn đã đánh giá chuyến đi!');
+      setReviewing(null);
+      load();
+    } catch (e) {
+      message.error(e instanceof ApiError ? e.message : 'Không gửi được đánh giá');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -151,6 +178,16 @@ export function MyTickets() {
                       <button className="btn-outline danger">Hủy vé</button>
                     </Popconfirm>
                   )}
+                  {b.canReview && (
+                    <button className="btn-primary" onClick={() => openReview(b)}>
+                      Đánh giá chuyến đi
+                    </button>
+                  )}
+                  {b.review && (
+                    <span className="my-review" title={b.review.comment ?? undefined}>
+                      Bạn đã đánh giá <Rate disabled value={b.review.rating} />
+                    </span>
+                  )}
                   <Link className="btn-ghost" to={`/ho-tro?ve=${b.code}`}>
                     Hỗ trợ
                   </Link>
@@ -160,6 +197,20 @@ export function MyTickets() {
           );
         })}
       </div>
+      <Modal
+        open={!!reviewing}
+        title={reviewing ? `Đánh giá chuyến ${reviewing.trip.originCity} → ${reviewing.trip.destinationCity}` : ''}
+        onCancel={() => setReviewing(null)}
+        onOk={sendReview}
+        okText="Gửi đánh giá"
+        cancelText="Để sau"
+        okButtonProps={{ disabled: !rating, loading: sending }}
+        destroyOnHidden
+      >
+        <p className="muted">Mỗi vé chỉ đánh giá được một lần. Điểm trung bình hiện ở trang tìm chuyến của tuyến này.</p>
+        <Rate value={rating} onChange={setRating} tooltips={RATE_TEXT} /> <span className="muted">{RATE_TEXT[rating - 1] ?? ''}</span>
+        <Input.TextArea id="review-comment" rows={3} style={{ marginTop: 12 }} placeholder="Chia sẻ thêm về chuyến đi (không bắt buộc)" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={1000} showCount />
+      </Modal>
     </div>
   );
 }

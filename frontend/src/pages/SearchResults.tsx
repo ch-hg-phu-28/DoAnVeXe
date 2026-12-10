@@ -1,12 +1,12 @@
-import { CarOutlined, CloseOutlined, CloudOutlined, LeftOutlined, MoonOutlined, RightOutlined, SunOutlined, SwapRightOutlined } from '@ant-design/icons';
-import { Checkbox, Collapse, Empty, Radio, Skeleton, Slider, Spin, Tabs } from 'antd';
+import { CarOutlined, CloseOutlined, CloudOutlined, LeftOutlined, MoonOutlined, RightOutlined, StarFilled, SunOutlined, SwapRightOutlined } from '@ant-design/icons';
+import { Checkbox, Collapse, Empty, Radio, Rate, Skeleton, Slider, Spin, Tabs } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { SearchBar } from '../components/SearchBar';
 import { SeatSelector } from '../components/SeatSelector';
 import { addDays, addMinutes, dayShift, duration, fmtDate, fmtTime, fmtYmd, hourVN, mapsLink, money, vnToday } from '../format';
-import type { TripDetail, TripSummary } from '../types';
+import type { ReviewList, TripDetail, TripSummary } from '../types';
 
 /** Khung giờ khởi hành (giờ Việt Nam) */
 const TIME_SLOTS = [
@@ -21,14 +21,16 @@ const inSlot = (iso: string, slot: string) => {
   return h >= s.from && h <= s.to;
 };
 
-type Sort = 'time' | 'price' | 'seats';
-type InfoTab = 'stops' | 'bus' | 'policy';
+type Sort = 'time' | 'price' | 'seats' | 'rating';
+type InfoTab = 'stops' | 'reviews' | 'bus' | 'policy';
 
-/** F07: chi tiết chuyến – lộ trình, điểm đón/trả có giờ dự kiến, thông tin xe, chính sách hủy */
+/** F07: chi tiết chuyến – lộ trình, điểm đón/trả có giờ dự kiến, đánh giá (F20), thông tin xe, chính sách hủy */
 function TripInfo({ tripId, tab, onTab }: { tripId: number; tab: InfoTab; onTab: (t: InfoTab) => void }) {
   const [d, setD] = useState<TripDetail | null>(null);
+  const [rv, setRv] = useState<ReviewList | null>(null);
   useEffect(() => {
     api<TripDetail>(`/trips/${tripId}`).then(setD).catch(() => undefined);
+    api<ReviewList>(`/trips/${tripId}/reviews`).then(setRv).catch(() => undefined);
   }, [tripId]);
   if (!d)
     return (
@@ -63,6 +65,25 @@ function TripInfo({ tripId, tab, onTab }: { tripId: number; tab: InfoTab; onTab:
             ),
           },
           {
+            key: 'reviews',
+            label: `Đánh giá${rv?.count ? ` (${rv.count})` : ''}`,
+            children: !rv?.count ? (
+              <span className="muted">Chưa có đánh giá cho tuyến này.</span>
+            ) : (
+              <div className="reviews">
+                <div className="rv-head">
+                  <b>{String(rv.average).replace('.', ',')}</b>/5 <Rate disabled allowHalf value={rv.average ?? 0} /> · {rv.count} đánh giá
+                </div>
+                {rv.reviews.slice(0, 5).map((r) => (
+                  <div className="rv" key={r.id}>
+                    <Rate disabled value={r.rating} /> <b>{r.author}</b> <span className="muted">· chuyến {fmtDate(r.tripDate)}</span>
+                    {r.comment && <p>{r.comment}</p>}
+                  </div>
+                ))}
+              </div>
+            ),
+          },
+          {
             key: 'bus',
             label: 'Thông tin xe',
             children: (
@@ -89,6 +110,9 @@ function TripInfo({ tripId, tab, onTab }: { tripId: number; tab: InfoTab; onTab:
   );
 }
 
+/** Mức lọc theo điểm đánh giá trung bình (F20) */
+const RATING_STEPS = [4.5, 4, 3];
+
 const countBy = <T,>(list: T[], key: (x: T) => string | string[]) => {
   const m = new Map<string, number>();
   for (const x of list) for (const k of ([] as string[]).concat(key(x))) m.set(k, (m.get(k) ?? 0) + 1);
@@ -111,6 +135,7 @@ export function SearchResults() {
   const [types, setTypes] = useState<string[]>([]);
   const [ops, setOps] = useState<string[]>([]);
   const [price, setPrice] = useState<[number, number] | null>(null);
+  const [minRating, setMinRating] = useState(0);
   const [sort, setSort] = useState<Sort>('time');
   const [showFilters, setShowFilters] = useState(false);
   const [openId, setOpenId] = useState<number | null>(wantTrip);
@@ -129,6 +154,7 @@ export function SearchResults() {
       .then((t) => {
         setTrips(t);
         setPrice(null);
+        setMinRating(0);
       })
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Không tải được danh sách chuyến'));
   }, [from, to, date, wantTrip]);
@@ -158,6 +184,7 @@ export function SearchResults() {
       type: countBy(all, (t) => t.busType),
       op: countBy(all, (t) => t.operatorName),
       priceRange: (ps.length ? [Math.min(...ps), Math.max(...ps)] : [0, 0]) as [number, number],
+      rating: new Map(RATING_STEPS.map((r) => [r, all.filter((t) => (t.rating ?? 0) >= r).length])),
     };
   }, [all]);
 
@@ -167,15 +194,18 @@ export function SearchResults() {
         (!slots.length || slots.some((s) => inSlot(t.departAt, s))) &&
         (!types.length || types.includes(t.busType)) &&
         (!ops.length || ops.includes(t.operatorName)) &&
-        (!price || (t.basePrice >= price[0] && t.basePrice <= price[1])),
+        (!price || (t.basePrice >= price[0] && t.basePrice <= price[1])) &&
+        (!minRating || (t.rating ?? 0) >= minRating),
     );
     const by: Record<Sort, (a: TripSummary, b: TripSummary) => number> = {
       time: (a, b) => a.departAt.localeCompare(b.departAt),
       price: (a, b) => a.basePrice - b.basePrice || a.departAt.localeCompare(b.departAt),
       seats: (a, b) => b.availableSeats - a.availableSeats,
+      // Chưa có đánh giá xếp sau cùng
+      rating: (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || b.ratingCount - a.ratingCount || a.departAt.localeCompare(b.departAt),
     };
     return [...list].sort(by[sort]);
-  }, [all, slots, types, ops, price, sort]);
+  }, [all, slots, types, ops, price, minRating, sort]);
 
   const goDate = (d: string) => nav(`/tim-chuyen?${new URLSearchParams({ from, to, date: d })}`);
   const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -184,8 +214,9 @@ export function SearchResults() {
     setTypes([]);
     setOps([]);
     setPrice(null);
+    setMinRating(0);
   };
-  const nFilters = slots.length + types.length + ops.length + (price ? 1 : 0);
+  const nFilters = slots.length + types.length + ops.length + (price ? 1 : 0) + (minRating ? 1 : 0);
 
   // Các lựa chọn đang bật, hiện thành nhãn có nút xóa phía trên danh sách
   const active: { key: string; label: string; remove: () => void }[] = [
@@ -193,6 +224,7 @@ export function SearchResults() {
     ...types.map((v) => ({ key: `t${v}`, label: v, remove: () => toggle(types, setTypes, v) })),
     ...ops.map((v) => ({ key: `o${v}`, label: v, remove: () => toggle(ops, setOps, v) })),
     ...(price ? [{ key: 'pr', label: `${money(price[0])} – ${money(price[1])}`, remove: () => setPrice(null) }] : []),
+    ...(minRating ? [{ key: 'r', label: `Từ ${String(minRating).replace('.', ',')} sao`, remove: () => setMinRating(0) }] : []),
   ];
 
   const checklist = (m: Map<string, number>, value: string[], onChange: (v: string[]) => void, label?: (k: string) => ReactNode, keepOrder = false) => (
@@ -230,6 +262,24 @@ export function SearchResults() {
     },
     { key: 'type', label: 'Loại xe', n: types.length, children: checklist(facets.type, types, setTypes) },
     { key: 'op', label: 'Nhà xe', n: ops.length, children: checklist(facets.op, ops, setOps) },
+    {
+      key: 'rating',
+      label: 'Đánh giá',
+      n: minRating ? 1 : 0,
+      children: (
+        <Radio.Group className="vlist" value={minRating} onChange={(e) => setMinRating(e.target.value)}>
+          <Radio value={0}>Tất cả</Radio>
+          {RATING_STEPS.map((r) => (
+            <Radio key={r} value={r} disabled={!facets.rating.get(r) && minRating !== r}>
+              <span className="opt">
+                Từ {String(r).replace('.', ',')} <StarFilled style={{ color: '#f59e0b' }} />
+                <span className="cnt">{facets.rating.get(r) ?? 0}</span>
+              </span>
+            </Radio>
+          ))}
+        </Radio.Group>
+      ),
+    },
     ...(pr[1] > pr[0]
       ? [
           {
@@ -320,7 +370,7 @@ export function SearchResults() {
           <Collapse
             ghost
             className="filter-sections"
-            defaultActiveKey={['depart', 'type', 'op', 'price']}
+            defaultActiveKey={['depart', 'type', 'op', 'rating', 'price']}
             expandIconPosition="end"
             items={sections.map((s) => ({
               key: s.key,
@@ -345,6 +395,7 @@ export function SearchResults() {
               <Radio.Button value="time">Giờ đi sớm nhất</Radio.Button>
               <Radio.Button value="price">Giá thấp nhất</Radio.Button>
               <Radio.Button value="seats">Nhiều ghế trống</Radio.Button>
+              <Radio.Button value="rating">Đánh giá cao</Radio.Button>
             </Radio.Group>
           </div>
           {active.length > 0 && (
@@ -372,6 +423,15 @@ export function SearchResults() {
             <article key={t.id} className={`trip-card ${openId === t.id ? 'open' : ''}`}>
               <div className="trip-main">
                 <div className="trip-op">
+                  <div className="op-head">
+                    {t.rating !== null ? (
+                      <button type="button" className="rating-badge" title={`${t.ratingCount} đánh giá – xem chi tiết`} onClick={() => openTab('reviews')}>
+                        <StarFilled /> {t.rating.toFixed(1).replace('.', ',')} <span className="cnt">({t.ratingCount})</span>
+                      </button>
+                    ) : (
+                      <span className="muted rating">Chưa có đánh giá</span>
+                    )}
+                  </div>
                   <h3>{t.operatorName}</h3>
                   <div className="bus-type">{t.busType}</div>
                 </div>
@@ -414,6 +474,7 @@ export function SearchResults() {
                   {(
                     [
                       ['stops', 'Điểm đón / trả'],
+                      ['reviews', 'Đánh giá'],
                       ['bus', 'Thông tin xe'],
                       ['policy', 'Chính sách hủy'],
                     ] as [InfoTab, string][]

@@ -28,6 +28,8 @@ export enum ErrorCode {
 
   BOOKING_NOT_PAYABLE = 'BOOKING_NOT_PAYABLE',
   BOOKING_NOT_CANCELLABLE = 'BOOKING_NOT_CANCELLABLE',
+  /** F20: chưa được đánh giá (chuyến chưa đến nơi, vé chưa thanh toán) hoặc đã đánh giá rồi */
+  REVIEW_NOT_ALLOWED = 'REVIEW_NOT_ALLOWED',
   COUPON_INVALID = 'COUPON_INVALID',
 
   PAYMENT_INVALID_SIGNATURE = 'PAYMENT_INVALID_SIGNATURE',

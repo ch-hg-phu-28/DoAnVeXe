@@ -97,6 +97,7 @@ model User {
   supportRepliedBy SupportRequest[] @relation("SupportRepliedBy")
   savedPassengers  SavedPassenger[]
   passwordResets   PasswordReset[]
+  reviews          Review[]
 
   @@map("users")
 }
@@ -227,6 +228,7 @@ model Trip {
   bus       Bus        @relation(fields: [busId], references: [id])
   tripSeats TripSeat[]
   bookings  Booking[]
+  reviews   Review[]
 
   @@index([routeId, departAt])
   @@map("trips")
@@ -285,6 +287,7 @@ model Booking {
   items          BookingItem[]
   payments       Payment[]
   tripSeats      TripSeat[]
+  review         Review?
 
   @@index([userId])
   @@index([contactPhone])
@@ -410,4 +413,21 @@ model MailLog {
 
   @@index([createdAt])
   @@map("mail_logs")
+}
+
+/// F20: đánh giá chuyến đi – chỉ vé đã thanh toán của chuyến đã đến nơi, mỗi đơn 1 lần
+model Review {
+  id        Int      @id @default(autoincrement())
+  bookingId Int      @unique @map("booking_id")
+  tripId    Int      @map("trip_id")
+  userId    Int      @map("user_id")
+  rating    Int // 1–5 sao
+  comment   String?
+  createdAt DateTime @default(now()) @map("created_at")
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  trip      Trip     @relation(fields: [tripId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([tripId])
+  @@map("reviews")
 }

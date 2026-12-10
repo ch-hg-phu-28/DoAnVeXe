@@ -990,3 +990,9 @@ h1, h2, h3 { letter-spacing: -.01em; }
 .home-cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .btn-outline.on-dark { background: rgba(255, 255, 255, .12); color: #fff; border-color: rgba(255, 255, 255, .6); }
 .btn-outline.on-dark:hover { background: rgba(255, 255, 255, .22); }
+
+/* F20: đánh giá chuyến đi */
+button.rating-badge { border: 0; cursor: pointer; font-family: inherit; }
+.rating-badge .cnt { font-weight: 500; opacity: 0.85; }
+.my-review { font-size: 13px; color: var(--muted, #6b7280); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.my-review .ant-rate { font-size: 14px; }

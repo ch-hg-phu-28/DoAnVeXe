@@ -10,7 +10,7 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SeatsGateway } from '../realtime/seats.gateway';
 import { quoteCancel } from './cancel-policy';
-import { CounterBookingDto, CreateBookingDto, ListBookingsQuery } from './dto/booking.dto';
+import { CounterBookingDto, CreateBookingDto, ListBookingsQuery, ReviewDto } from './dto/booking.dto';
 import { HoldService } from './hold.service';
 import { parseTicketCode, qrPng, renderTicketPdf, ticketEmailHtml, TicketView } from './ticket.util';
 
@@ -22,6 +22,7 @@ const BOOKING_INCLUDE = {
   dropoffStop: true,
   items: { include: { tripSeat: { include: { seat: true } } } },
   coupon: { select: { code: true } },
+  review: { select: { rating: true, comment: true } },
 } satisfies Prisma.BookingInclude;
 type BookingFull = Prisma.BookingGetPayload<{ include: typeof BOOKING_INCLUDE }>;
 
@@ -348,6 +349,28 @@ export class BookingService {
     });
   }
 
+  /** F20: đánh giá chuyến đi – chỉ chủ vé, vé đã thanh toán, chuyến đã đến nơi, mỗi đơn 1 lần */
+  async review(code: string, user: AuthUser, dto: ReviewDto) {
+    const b = await this.prisma.booking.findUnique({ where: { code }, include: { trip: true, review: true } });
+    if (!b || b.userId !== user.id) throw notFound('vé');
+    if (b.status !== BookingStatus.PAID || b.trip.arriveAt > new Date()) {
+      throw new AppException(ErrorCode.REVIEW_NOT_ALLOWED, 'Chỉ đánh giá được sau khi chuyến đi kết thúc', HttpStatus.CONFLICT);
+    }
+    if (b.review) throw new AppException(ErrorCode.REVIEW_NOT_ALLOWED, 'Bạn đã đánh giá chuyến này rồi', HttpStatus.CONFLICT);
+    try {
+      const r = await this.prisma.review.create({
+        data: { bookingId: b.id, tripId: b.tripId, userId: user.id, rating: dto.rating, comment: dto.comment?.trim() || null },
+      });
+      return { rating: r.rating, comment: r.comment, createdAt: r.createdAt };
+    } catch (e) {
+      // Gửi 2 lần cùng lúc: UNIQUE(booking_id) chặn bản thứ hai
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new AppException(ErrorCode.REVIEW_NOT_ALLOWED, 'Bạn đã đánh giá chuyến này rồi', HttpStatus.CONFLICT);
+      }
+      throw e;
+    }
+  }
+
   async cancel(code: string, user: AuthUser) {
     const booking = await this.prisma.booking.findUnique({ where: { code }, include: BOOKING_INCLUDE });
     if (!booking || !this.canManage(booking, user)) throw notFound('vé');
@@ -523,7 +546,8 @@ export class BookingService {
   }
 
   private view(b: BookingFull, publicView = false) {
-    const expired = b.status === BookingStatus.PENDING_PAYMENT && b.expiresAt <= new Date();
+    const now = new Date();
+    const expired = b.status === BookingStatus.PENDING_PAYMENT && b.expiresAt <= now;
     return {
       code: b.code,
       status: expired ? BookingStatus.EXPIRED : b.status,
@@ -556,6 +580,9 @@ export class BookingService {
         price: i.price,
         checkedInAt: i.checkedInAt,
       })),
+      // F20: chủ vé đánh giá được khi vé đã thanh toán, chuyến đã đến nơi và chưa đánh giá
+      canReview: !publicView && b.userId !== null && b.status === BookingStatus.PAID && b.trip.arriveAt <= now && !b.review,
+      review: b.review ? { rating: b.review.rating, comment: b.review.comment } : null,
     };
   }
 }

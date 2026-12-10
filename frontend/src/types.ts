@@ -70,6 +70,16 @@ export interface TripSummary {
   originCity: string;
   destinationCity: string;
   availableSeats: number;
+  /** F20: điểm đánh giá trung bình của tuyến (null = chưa có) */
+  rating: number | null;
+  ratingCount: number;
+}
+
+/** F20: đánh giá gần đây của tuyến (GET /trips/:id/reviews) */
+export interface ReviewList {
+  average: number | null;
+  count: number;
+  reviews: { id: number; rating: number; comment: string | null; createdAt: string; tripDate: string; author: string }[];
 }
 
 /** Chi tiết chuyến (GET /trips/:id) */
@@ -142,4 +152,7 @@ export interface Booking {
   /** Có khi vừa hủy vé đã thanh toán */
   cancelFee?: number;
   feePercent?: number;
+  /** F20: đánh giá được (đã thanh toán, chuyến đã đến nơi, chưa đánh giá) */
+  canReview?: boolean;
+  review?: { rating: number; comment: string | null } | null;
 }

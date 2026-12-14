@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { TripSeatStatus, TripStatus } from '@prisma/client';
+import { Prisma, TripSeatStatus, TripStatus } from '@prisma/client';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -132,6 +132,7 @@ export class CatalogService {
       },
       orderBy: { departAt: 'asc' },
     });
+    const ratings = await this.ratingsByRoute(trips.map((t) => t.routeId));
 
     return trips
       .filter((t) => {
@@ -148,7 +149,50 @@ export class CatalogService {
         originCity: t.route.originCity,
         destinationCity: t.route.destinationCity,
         availableSeats: t._count.tripSeats,
+        // F20: điểm đánh giá trung bình của tuyến (null = chưa có đánh giá)
+        rating: ratings.get(t.routeId)?.avg ?? null,
+        ratingCount: ratings.get(t.routeId)?.count ?? 0,
       }));
+  }
+
+  /** F20: điểm trung bình (làm tròn 1 chữ số) và số đánh giá theo tuyến */
+  private async ratingsByRoute(routeIds: number[]): Promise<Map<number, { avg: number; count: number }>> {
+    const ids = [...new Set(routeIds)];
+    if (!ids.length) return new Map();
+    const rows = await this.prisma.$queryRaw<{ route_id: number; avg: number; count: bigint }[]>(Prisma.sql`
+      SELECT t.route_id, AVG(r.rating)::float AS avg, COUNT(*) AS count
+      FROM reviews r JOIN trips t ON t.id = r.trip_id
+      WHERE t.route_id IN (${Prisma.join(ids)})
+      GROUP BY t.route_id`);
+    return new Map(rows.map((r) => [r.route_id, { avg: Math.round(r.avg * 10) / 10, count: Number(r.count) }]));
+  }
+
+  /** F20: 20 đánh giá gần nhất của tuyến mà chuyến này chạy, kèm điểm trung bình; tên người đánh giá được che bớt */
+  async tripReviews(tripId: number) {
+    const trip = await this.prisma.trip.findUnique({ where: { id: tripId } });
+    if (!trip) throw notFound('chuyến');
+    const where = { trip: { routeId: trip.routeId } };
+    const [reviews, agg] = await Promise.all([
+      this.prisma.review.findMany({
+        where,
+        include: { user: { select: { fullName: true } }, trip: { select: { departAt: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+      this.prisma.review.aggregate({ where, _avg: { rating: true }, _count: true }),
+    ]);
+    return {
+      average: agg._avg.rating ? Math.round(agg._avg.rating * 10) / 10 : null,
+      count: agg._count,
+      reviews: reviews.map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        comment: r.comment,
+        createdAt: r.createdAt,
+        tripDate: r.trip.departAt,
+        author: `${r.user.fullName.trim().split(/\s+/).slice(-1)[0]} ***`,
+      })),
+    };
   }
 
   async getTrip(id: number) {

@@ -5,7 +5,7 @@ import { Role } from '@prisma/client';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators';
 import { BookingService } from './booking.service';
-import { CreateBookingDto, HoldSeatsDto, ListBookingsQuery, LookupBookingDto } from './dto/booking.dto';
+import { CheckInDto, CounterBookingDto, CreateBookingDto, HoldSeatsDto, ListBookingsQuery, LookupBookingDto, ReviewDto, TripsOfDayQuery } from './dto/booking.dto';
 
 @ApiTags('Sơ đồ ghế & giữ ghế')
 @ApiBearerAuth()
@@ -84,5 +84,44 @@ export class BookingController {
   @Post(':code/cancel')
   cancel(@Param('code') code: string, @CurrentUser() user: AuthUser) {
     return this.booking.cancel(code, user);
+  }
+
+  /** F20: đánh giá chuyến đi (vé của chính mình, đã thanh toán, chuyến đã đến nơi, mỗi đơn 1 lần) */
+  @Post(':code/review')
+  review(@Param('code') code: string, @CurrentUser() user: AuthUser, @Body() dto: ReviewDto) {
+    return this.booking.review(code, user, dto);
+  }
+}
+
+@ApiTags('Quầy nhân viên')
+@ApiBearerAuth()
+@Roles(Role.STAFF, Role.ADMIN)
+@Controller('staff')
+export class StaffController {
+  constructor(private readonly booking: BookingService) {}
+
+  /** Chuyến trong ngày (?date=YYYY-MM-DD, giờ Việt Nam) để chọn bán vé / soát vé */
+  @Get('trips')
+  trips(@Query() q: TripsOfDayQuery) {
+    return this.booking.tripsOfDay(q.date);
+  }
+
+  /** F23: bán vé tại quầy, thu tiền mặt (ghế phải được nhân viên giữ trước qua POST /trips/:id/holds) */
+  @Post('bookings')
+  counter(@Body() dto: CounterBookingDto, @CurrentUser() user: AuthUser) {
+    return this.booking.counterSale(user.id, dto);
+  }
+
+  /** F24: danh sách hành khách của chuyến */
+  @Get('trips/:tripId/passengers')
+  manifest(@Param('tripId', ParseIntPipe) tripId: number) {
+    return this.booking.manifest(tripId);
+  }
+
+  /** F24: soát vé lên xe (mã vé hoặc nội dung QR) */
+  @HttpCode(200)
+  @Post('checkin')
+  checkIn(@Body() dto: CheckInDto) {
+    return this.booking.checkIn(dto.code);
   }
 }

@@ -1,4 +1,4 @@
-import { CustomerServiceOutlined, GiftOutlined, TeamOutlined } from '@ant-design/icons';
+import { BarChartOutlined, CustomerServiceOutlined, GiftOutlined, TeamOutlined } from '@ant-design/icons';
 import { Input, Result, Select, Switch, Table } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -8,11 +8,13 @@ import { SHOW_DEMO_ACCOUNTS } from '../demo';
 import { message } from '../notify';
 import type { AdminUser, Role } from '../types';
 import { CouponsPanel, SupportPanel } from './AdminData';
+import { StatsPanel } from './AdminStats';
 
 export const errMsg = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
 
 // Các mục quản trị. Mục khác (thống kê, chuyến, tuyến, xe, đơn vé…) thêm vào đây theo ngày trong bản phân công.
 const SECTIONS: { key: string; label: string; icon: ReactNode; el: () => ReactNode }[] = [
+  { key: 'thong-ke', label: 'Thống kê', icon: <BarChartOutlined />, el: () => <StatsPanel /> },
   { key: 'nguoi-dung', label: 'Người dùng', icon: <TeamOutlined />, el: () => <UsersPanel /> },
   { key: 'ma-giam-gia', label: 'Mã giảm giá', icon: <GiftOutlined />, el: () => <CouponsPanel /> },
   { key: 'ho-tro', label: 'Hỗ trợ khách', icon: <CustomerServiceOutlined />, el: () => <SupportPanel /> },

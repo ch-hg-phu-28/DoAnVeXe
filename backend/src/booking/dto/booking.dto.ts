@@ -12,6 +12,8 @@ import {
   IsString,
   Length,
   Matches,
+  Max,
+  Min,
 } from 'class-validator';
 
 export class HoldSeatsDto {
@@ -50,6 +52,38 @@ export class CreateBookingDto {
   @IsOptional() @IsString() @Length(3, 20) couponCode?: string;
 }
 
+/** F23: bán vé tại quầy – email không bắt buộc, không áp mã giảm giá */
+export class CounterBookingDto {
+  @IsInt() tripId: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  seatIds: number[];
+
+  @IsInt() pickupStopId: number;
+  @IsInt() dropoffStopId: number;
+
+  @IsString() @Length(2, 100) contactName: string;
+  @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải gồm 10 số và bắt đầu bằng 0' }) contactPhone: string;
+  @IsOptional() @IsEmail() contactEmail?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  passengerNames?: string[];
+}
+
+export class CheckInDto {
+  /** Mã vé hoặc nội dung QR quét được (DVX|<mã vé>) */
+  @IsString() @Length(6, 40) code: string;
+}
+
+export class TripsOfDayQuery {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Ngày theo dạng YYYY-MM-DD' }) date: string;
+}
+
 export class LookupBookingDto {
   /** Mã vé, ví dụ VE7K3QZ9MP */
   @IsString() @Length(6, 20) code: string;
@@ -59,4 +93,10 @@ export class LookupBookingDto {
 export class ListBookingsQuery {
   @IsOptional() @IsEnum(BookingStatus) status?: BookingStatus;
   @IsOptional() @Type(() => Number) @IsInt() tripId?: number;
+}
+
+/** F20: đánh giá chuyến đi */
+export class ReviewDto {
+  @IsInt() @Min(1) @Max(5) rating: number;
+  @IsOptional() @IsString() @Length(0, 1000) comment?: string;
 }

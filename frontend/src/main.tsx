@@ -12,8 +12,14 @@ import { Footer, Header } from './components/Header';
 import { NotifyBridge } from './notify';
 import { Account, ForgotPassword, ResetPassword } from './pages/Account';
 import { Admin } from './pages/Admin';
+import { Checkout } from './pages/Checkout';
 import { Home } from './pages/Home';
+import { Lookup } from './pages/Lookup';
+import { MyTickets } from './pages/MyTickets';
+import { Payment } from './pages/Payment';
 import { Placeholder, PENDING_PATHS } from './pages/Placeholder';
+import { SearchResults } from './pages/SearchResults';
+import { Staff } from './pages/Staff';
 import { Support } from './pages/Support';
 import './styles.css';
 
@@ -28,6 +34,12 @@ function App() {
         <main className="app-main">
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/tim-chuyen" element={<SearchResults />} />
+            <Route path="/dat-ve" element={<Checkout />} />
+            <Route path="/thanh-toan" element={<Payment />} />
+            <Route path="/ve-cua-toi" element={<MyTickets />} />
+            <Route path="/tra-cuu" element={<Lookup />} />
+            <Route path="/nhan-vien" element={<Staff />} />
             <Route path="/tai-khoan" element={<Account />} />
             <Route path="/quen-mat-khau" element={<ForgotPassword />} />
             <Route path="/dat-lai-mat-khau" element={<ResetPassword />} />

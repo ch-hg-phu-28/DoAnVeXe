@@ -4,6 +4,8 @@ import * as QRCode from 'qrcode';
 
 /** Nội dung mã QR trên vé (nhân viên quét khi khách lên xe – F24) */
 export const qrContent = (code: string) => `DVX|${code}`;
+/** Ngược lại với qrContent: nhận mã vé gõ tay hoặc nội dung QR quét được */
+export const parseTicketCode = (raw: string) => raw.trim().toUpperCase().replace(/^DVX\|/, '');
 
 /** Ảnh PNG mã QR của vé (dùng cho email và PDF) */
 export const qrPng = (code: string, width = 300) => QRCode.toBuffer(qrContent(code), { margin: 1, width });

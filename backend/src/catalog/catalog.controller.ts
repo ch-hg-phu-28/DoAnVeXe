@@ -98,6 +98,13 @@ export class TripsController {
     return this.catalog.getTrip(id);
   }
 
+  /** F20: đánh giá gần đây của tuyến (không cần đăng nhập) */
+  @Public()
+  @Get(':id/reviews')
+  reviews(@Param('id', ParseIntPipe) id: number) {
+    return this.catalog.tripReviews(id);
+  }
+
   @Roles(Role.ADMIN)
   @Post()
   create(@Body() dto: CreateTripDto) {

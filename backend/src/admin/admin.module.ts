@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
@@ -6,6 +7,7 @@ import { AuthUser, CurrentUser, Roles } from '../common/decorators/auth.decorato
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
+import { StatsQuery, StatsService } from './stats.service';
 
 export class UpdateUserDto {
   /** Đổi vai trò: CUSTOMER, STAFF, ADMIN */
@@ -46,7 +48,23 @@ export class AdminController {
   constructor(
     private readonly admin: AdminService,
     private readonly mail: MailService,
+    private readonly statsService: StatsService,
   ) {}
+
+  /** F30: thống kê theo ngày khởi hành trong khoảng ?from=&to= (YYYY-MM-DD, giờ Việt Nam, tối đa 366 ngày) */
+  @Get('stats')
+  stats(@Query() q: StatsQuery) {
+    return this.statsService.stats(q);
+  }
+
+  /** F30: tải thống kê dạng Excel (.xlsx), cùng khoảng ngày và cách tính với /admin/stats */
+  @Get('stats/export')
+  async statsExcel(@Query() q: StatsQuery, @Res() res: Response) {
+    const buf = await this.statsService.excel(q);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="thong-ke-${q.from}_${q.to}.xlsx"`);
+    res.end(buf);
+  }
 
   /** F33: hộp thư thử nghiệm – 100 email server gửi gần nhất (mới nhất trước) */
   @Get('mails')
@@ -65,5 +83,5 @@ export class AdminController {
   }
 }
 
-@Module({ controllers: [AdminController], providers: [AdminService] })
+@Module({ controllers: [AdminController], providers: [AdminService, StatsService] })
 export class AdminModule {}

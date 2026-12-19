@@ -90,7 +90,7 @@ export interface TripDetail {
   arriveAt: string;
   basePrice: number;
   status: string;
-  route: { originCity: string; destinationCity: string; durationMinutes: number | null; stops: Stop[] };
+  route: { originCity: string; destinationCity: string; distanceKm: number | null; durationMinutes: number | null; stops: Stop[] };
   bus: { busType: string; plateNumber: string };
 }
 

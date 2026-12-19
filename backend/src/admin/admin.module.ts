@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
-import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEnum, IsOptional, IsString, Length } from 'class-validator';
 import { AuthUser, CurrentUser, Roles } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
@@ -14,6 +15,14 @@ export class UpdateUserDto {
   @IsOptional() @IsEnum(Role) role?: Role;
   /** Khóa / mở khóa tài khoản */
   @IsOptional() @IsBoolean() isLocked?: boolean;
+}
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+/** F32: tài liệu tri thức của chatbot */
+export class KbDto {
+  @Transform(trim) @IsString() @Length(2, 200) title: string;
+  @Transform(trim) @IsString() @Length(2, 10_000) content: string;
 }
 
 @Injectable()
@@ -37,6 +46,37 @@ export class AdminService {
     if (id === me.id) throw new AppException(ErrorCode.FORBIDDEN, 'Không tự đổi quyền hoặc tự khóa chính mình', HttpStatus.FORBIDDEN);
     if (!(await this.prisma.user.findUnique({ where: { id } }))) throw notFound('người dùng');
     return this.prisma.user.update({ where: { id }, data: dto, select: { id: true, role: true, isLocked: true } });
+  }
+
+  // ---------- F32 tri thức chatbot, lịch sử chat ----------
+
+  kbList() {
+    return this.prisma.kbDocument.findMany({ orderBy: { id: 'asc' } });
+  }
+
+  kbCreate(dto: KbDto) {
+    return this.prisma.kbDocument.create({ data: dto });
+  }
+
+  async kbUpdate(id: number, dto: KbDto) {
+    if (!(await this.prisma.kbDocument.findUnique({ where: { id } }))) throw notFound('tài liệu');
+    return this.prisma.kbDocument.update({ where: { id }, data: dto });
+  }
+
+  async kbDelete(id: number) {
+    if (!(await this.prisma.kbDocument.findUnique({ where: { id } }))) throw notFound('tài liệu');
+    await this.prisma.kbDocument.delete({ where: { id } });
+    return { id };
+  }
+
+  /** 100 cuộc trò chuyện gần nhất kèm nội dung (mỗi cuộc tối đa 60 tin, xem ChatService) */
+  async chats() {
+    const sessions = await this.prisma.chatSession.findMany({
+      include: { user: { select: { fullName: true } }, messages: { orderBy: { id: 'asc' }, select: { id: true, role: true, content: true, createdAt: true } } },
+      orderBy: { startedAt: 'desc' },
+      take: 100,
+    });
+    return sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, user: s.user?.fullName ?? 'Khách', count: s.messages.length, messages: s.messages }));
   }
 }
 
@@ -80,6 +120,33 @@ export class AdminController {
   @Patch('users/:id')
   updateUser(@Param('id', ParseIntPipe) id: number, @CurrentUser() me: AuthUser, @Body() dto: UpdateUserDto) {
     return this.admin.updateUser(id, me, dto);
+  }
+
+  /** F32: tài liệu chatbot dùng để trả lời câu hỏi chính sách */
+  @Get('kb')
+  kb() {
+    return this.admin.kbList();
+  }
+
+  @Post('kb')
+  kbCreate(@Body() dto: KbDto) {
+    return this.admin.kbCreate(dto);
+  }
+
+  @Patch('kb/:id')
+  kbUpdate(@Param('id', ParseIntPipe) id: number, @Body() dto: KbDto) {
+    return this.admin.kbUpdate(id, dto);
+  }
+
+  @Delete('kb/:id')
+  kbDelete(@Param('id', ParseIntPipe) id: number) {
+    return this.admin.kbDelete(id);
+  }
+
+  /** F32: lịch sử trò chuyện với chatbot (100 cuộc gần nhất) */
+  @Get('chats')
+  chats() {
+    return this.admin.chats();
   }
 }
 

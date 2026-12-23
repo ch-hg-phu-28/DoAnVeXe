@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { Body, Controller, Injectable, Logger, Module, Post } from '@nestjs/common';
+import { Body, Controller, Injectable, Ip, Logger, Module, Post } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -12,6 +12,7 @@ import { CITY_LABEL, findCitiesInText, resolveCities } from '../common/cities';
 import { AuthUser, CurrentUser, Public } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { ChatLimitService } from './chat-limit.service';
 
 export class ChatDto {
   /** Mã cuộc trò chuyện trả về ở lần hỏi trước; bỏ trống để bắt đầu cuộc mới */
@@ -132,6 +133,7 @@ export class ChatService {
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogService,
     private readonly booking: BookingService,
+    private readonly limit: ChatLimitService,
     config: ConfigService,
   ) {
     // Chỉ bật chế độ AI khi có khóa API; không có thì dùng chế độ dự phòng theo từ khóa.
@@ -139,7 +141,7 @@ export class ChatService {
     this.client = apiKey ? new Anthropic({ apiKey }) : null;
   }
 
-  async chat(dto: ChatDto, user?: AuthUser): Promise<ChatReply> {
+  async chat(dto: ChatDto, user?: AuthUser, ip = ''): Promise<ChatReply> {
     const count = { include: { _count: { select: { messages: true } } } } as const;
     const found = dto.sessionId ? await this.prisma.chatSession.findUnique({ where: { id: dto.sessionId }, ...count }) : null;
     const s = found ?? (await this.prisma.chatSession.create({ data: { userId: user?.id }, ...count }));
@@ -151,7 +153,9 @@ export class ChatService {
 
     let result: Answer;
     try {
-      result = this.client ? await this.aiReply(this.client, dto.message, history.reverse()) : await this.ruleReply(dto.message);
+      // Hết hạn mức AI trong ngày thì trả lời bằng chế độ dự phòng, khách vẫn hỏi được
+      const useAi = this.client && (await this.limit.takeAiTurn(user ? `u:${user.id}` : `ip:${ip}`));
+      result = this.client && useAi ? await this.aiReply(this.client, dto.message, history.reverse()) : await this.ruleReply(dto.message);
     } catch (e) {
       // Hết hạn mức, mất mạng, khóa sai… → vẫn trả lời bằng chế độ dự phòng
       this.logger.warn(`Chatbot AI lỗi, chuyển sang chế độ dự phòng: ${e instanceof Error ? e.message : e}`);
@@ -364,6 +368,8 @@ Quy tắc bắt buộc:
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
       });
+      const u = res.usage;
+      await this.limit.addTokens(u.input_tokens + u.output_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0));
       if (res.stop_reason === 'refusal') {
         return answer('Xin lỗi, mình không thể trả lời câu này. Bạn có thể bấm "Gặp nhân viên" để được hỗ trợ.', true);
       }
@@ -393,14 +399,14 @@ Quy tắc bắt buộc:
 export class ChatController {
   constructor(private readonly chat: ChatService) {}
 
-  /** F21: hỏi chatbot. Giới hạn 20 tin nhắn/phút mỗi IP. */
+  /** F21: hỏi chatbot. Giới hạn 20 tin nhắn/phút mỗi IP, 60 tin mỗi cuộc; hết hạn mức AI trong ngày thì trả lời theo từ khóa (mode = rule). */
   @Public()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post()
-  send(@Body() dto: ChatDto, @CurrentUser() user?: AuthUser) {
-    return this.chat.chat(dto, user);
+  send(@Body() dto: ChatDto, @Ip() ip: string, @CurrentUser() user?: AuthUser) {
+    return this.chat.chat(dto, user, ip);
   }
 }
 
-@Module({ imports: [CatalogModule, BookingModule], controllers: [ChatController], providers: [ChatService] })
+@Module({ imports: [CatalogModule, BookingModule], controllers: [ChatController], providers: [ChatService, ChatLimitService] })
 export class ChatModule {}

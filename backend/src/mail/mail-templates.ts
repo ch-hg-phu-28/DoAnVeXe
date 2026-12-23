@@ -55,7 +55,7 @@ export function tripCancelledEmail(t: MailTrip, refund: number, reason?: string)
 }
 
 /** Xác nhận đổi vé sang chuyến khác. diff > 0: khách trả thêm; diff < 0: được hoàn phần chênh lệch */
-export function ticketChangedEmail(t: MailTrip, oldDepartAt: Date, diff: number): Mail {
+export function ticketChangedEmail(t: MailTrip, oldDepartAt: Date, diff: number, seats: string[] = []): Mail {
   const money =
     diff > 0 ? `<p>Số tiền trả thêm: <b>${vnd(diff)}</b>.</p>` : diff < 0 ? `<p>Phần chênh lệch được hoàn: <b>${vnd(-diff)}</b>.</p>` : '';
   return {
@@ -63,8 +63,8 @@ export function ticketChangedEmail(t: MailTrip, oldDepartAt: Date, diff: number)
     html: mailLayout(
       'Xác nhận đổi vé',
       `${hello(t)}<p>Vé <b>${esc(t.code)}</b> (${route(t)}) đã được đổi.</p>
-<p>Chuyến cũ: ${when(oldDepartAt)}<br/>Chuyến mới: ${when(t.departAt)}</p>${money}
-<p>Mã vé giữ nguyên, vé điện tử cũ vẫn dùng được.</p>`,
+<p>Chuyến cũ: ${when(oldDepartAt)}<br/>Chuyến mới: ${when(t.departAt)}${seats.length ? `<br/>Ghế mới: <b>${esc(seats.join(', '))}</b>` : ''}</p>${money}
+<p>Mã vé và mã QR giữ nguyên. Bạn tải lại vé PDF ở trang Vé của tôi để có giờ và ghế mới.</p>`,
     ),
   };
 }

@@ -1,4 +1,4 @@
-import { BookingStatus } from '@prisma/client';
+import { BookingStatus, Gender } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -7,6 +7,7 @@ import {
   IsArray,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -48,6 +49,12 @@ export class CreateBookingDto {
   @IsString({ each: true })
   passengerNames?: string[];
 
+  /** F10: giới tính hành khách theo thứ tự seatIds (null = không khai). Ghế dành cho nữ bắt buộc là FEMALE. */
+  @IsOptional()
+  @IsArray()
+  @IsIn([...Object.values(Gender), null], { each: true })
+  passengerGenders?: (Gender | null)[];
+
   /** Mã giảm giá (F12) */
   @IsOptional() @IsString() @Length(3, 20) couponCode?: string;
 }
@@ -73,6 +80,12 @@ export class CounterBookingDto {
   @IsArray()
   @IsString({ each: true })
   passengerNames?: string[];
+
+  /** F10: giới tính hành khách theo thứ tự seatIds (null = không khai). Ghế dành cho nữ bắt buộc là FEMALE. */
+  @IsOptional()
+  @IsArray()
+  @IsIn([...Object.values(Gender), null], { each: true })
+  passengerGenders?: (Gender | null)[];
 }
 
 export class CheckInDto {
@@ -93,6 +106,19 @@ export class LookupBookingDto {
 export class ListBookingsQuery {
   @IsOptional() @IsEnum(BookingStatus) status?: BookingStatus;
   @IsOptional() @Type(() => Number) @IsInt() tripId?: number;
+}
+
+/** F19: đổi vé sang chuyến khác cùng tuyến (ghế mới phải được giữ trước qua POST /trips/:id/holds) */
+export class ChangeTripDto {
+  @IsInt() tripId: number;
+
+  /** Số ghế bằng số ghế của vé; ghế dành cho nữ được xếp cho hành khách nữ, ghế còn lại theo thứ tự */
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  seatIds: number[];
 }
 
 /** F20: đánh giá chuyến đi */

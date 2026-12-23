@@ -5,7 +5,7 @@ import { Role } from '@prisma/client';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators';
 import { BookingService } from './booking.service';
-import { CheckInDto, CounterBookingDto, CreateBookingDto, HoldSeatsDto, ListBookingsQuery, LookupBookingDto, ReviewDto, TripsOfDayQuery } from './dto/booking.dto';
+import { ChangeTripDto, CheckInDto, CounterBookingDto, CreateBookingDto, HoldSeatsDto, ListBookingsQuery, LookupBookingDto, ReviewDto, TripsOfDayQuery } from './dto/booking.dto';
 
 @ApiTags('Sơ đồ ghế & giữ ghế')
 @ApiBearerAuth()
@@ -84,6 +84,13 @@ export class BookingController {
   @Post(':code/cancel')
   cancel(@Param('code') code: string, @CurrentUser() user: AuthUser) {
     return this.booking.cancel(code, user);
+  }
+
+  /** F19: đổi sang chuyến khác cùng tuyến, trước giờ chạy ít nhất 12 giờ, giá bằng hoặc rẻ hơn */
+  @HttpCode(200)
+  @Post(':code/change')
+  change(@Param('code') code: string, @CurrentUser() user: AuthUser, @Body() dto: ChangeTripDto) {
+    return this.booking.changeTrip(code, user, dto);
   }
 
   /** F20: đánh giá chuyến đi (vé của chính mình, đã thanh toán, chuyến đã đến nơi, mỗi đơn 1 lần) */

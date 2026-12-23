@@ -12,6 +12,7 @@ import { Footer, Header } from './components/Header';
 import { NotifyBridge } from './notify';
 import { Account, ForgotPassword, ResetPassword } from './pages/Account';
 import { Admin } from './pages/Admin';
+import { ChangeTrip } from './pages/ChangeTrip';
 import { Checkout } from './pages/Checkout';
 import { Home } from './pages/Home';
 import { Lookup } from './pages/Lookup';
@@ -38,6 +39,7 @@ function App() {
             <Route path="/dat-ve" element={<Checkout />} />
             <Route path="/thanh-toan" element={<Payment />} />
             <Route path="/ve-cua-toi" element={<MyTickets />} />
+            <Route path="/doi-ve/:code" element={<ChangeTrip />} />
             <Route path="/tra-cuu" element={<Lookup />} />
             <Route path="/nhan-vien" element={<Staff />} />
             <Route path="/tai-khoan" element={<Account />} />

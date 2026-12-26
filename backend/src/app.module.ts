@@ -2,6 +2,7 @@ import { Controller, Get, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
@@ -20,6 +21,7 @@ import { PrismaModule, PrismaService } from './prisma/prisma.service';
 import { RedisModule, RedisService } from './redis/redis.service';
 import { SupportModule } from './support/support.module';
 
+@ApiTags('Hệ thống')
 @Controller('health')
 class HealthController {
   constructor(
@@ -29,6 +31,7 @@ class HealthController {
 
   /** Kiểm tra server, PostgreSQL, Redis (dùng để "đánh thức" server trước khi demo) */
   @Public()
+  @ApiOperation({ summary: 'Kiểm tra server, PostgreSQL, Redis' })
   @Get()
   async check() {
     await this.prisma.$queryRaw`SELECT 1`;

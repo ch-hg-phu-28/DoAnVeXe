@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Body, Controller, Injectable, Ip, Logger, Module, Post } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { BookingModule } from '../booking/booking.module';
@@ -402,6 +402,7 @@ export class ChatController {
   /** F21: hỏi chatbot. Giới hạn 20 tin nhắn/phút mỗi IP, 60 tin mỗi cuộc; hết hạn mức AI trong ngày thì trả lời theo từ khóa (mode = rule). */
   @Public()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'F21: hỏi chatbot (mode = ai hoặc rule)' })
   @Post()
   send(@Body() dto: ChatDto, @Ip() ip: string, @CurrentUser() user?: AuthUser) {
     return this.chat.chat(dto, user, ip);

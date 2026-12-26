@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags, PartialType } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags, PartialType } from '@nestjs/swagger';
 import { Coupon, Prisma, Role } from '@prisma/client';
 import { IsBoolean, IsInt, IsISO8601, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { Public, Roles } from '../common/decorators/auth.decorators';
@@ -136,6 +136,7 @@ export class CouponsController {
   /** F12: khách kiểm tra mã trước khi đặt */
   @Public()
   @HttpCode(200)
+  @ApiOperation({ summary: 'F12: kiểm tra mã giảm giá và số tiền được giảm' })
   @Post('coupons/check')
   async check(@Body() dto: CheckCouponDto) {
     const { coupon, discount } = await this.coupons.quote(dto.code, dto.amount);
@@ -144,12 +145,14 @@ export class CouponsController {
 
   /** F31: quản lý mã giảm giá */
   @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F31: danh sách mã giảm giá [ADMIN]' })
   @Get('admin/coupons')
   list() {
     return this.coupons.list();
   }
 
   @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F31: tạo mã giảm giá [ADMIN]' })
   @Post('admin/coupons')
   create(@Body() dto: CouponDto) {
     return this.coupons.create(dto);
@@ -157,6 +160,7 @@ export class CouponsController {
 
   /** Sửa hoặc tạm ngừng mã (isActive=false) */
   @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F31: sửa hoặc tạm ngừng mã giảm giá [ADMIN]' })
   @Patch('admin/coupons/:id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCouponDto) {
     return this.coupons.update(id, dto);

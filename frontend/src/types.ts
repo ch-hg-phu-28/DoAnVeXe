@@ -62,6 +62,7 @@ export interface RouteInfo {
 /** F05: một dòng kết quả GET /trips?from=&to=&date= */
 export interface TripSummary {
   id: number;
+  routeId: number;
   departAt: string;
   arriveAt: string;
   basePrice: number;
@@ -90,7 +91,7 @@ export interface TripDetail {
   arriveAt: string;
   basePrice: number;
   status: string;
-  route: { originCity: string; destinationCity: string; durationMinutes: number | null; stops: Stop[] };
+  route: { originCity: string; destinationCity: string; distanceKm: number | null; durationMinutes: number | null; stops: Stop[] };
   bus: { busType: string; plateNumber: string };
 }
 
@@ -103,6 +104,8 @@ export interface Seat {
   floor: number;
   rowNo: number;
   colNo: number;
+  /** F10: ghế chỉ bán cho hành khách nữ */
+  femaleOnly: boolean;
   status: SeatStatus;
 }
 
@@ -119,6 +122,8 @@ export interface PickedSeats {
   tripId: number;
   seatIds: number[];
   seatCodes: string[];
+  /** F10: ghế thứ i có phải ghế dành cho nữ không */
+  femaleOnly: boolean[];
   price: number;
   pickupStopId: number;
   dropoffStopId: number;
@@ -144,14 +149,16 @@ export interface Booking {
   contactName: string;
   contactPhone: string;
   contactEmail?: string;
-  trip: { id: number; departAt: string; arriveAt: string; originCity: string; destinationCity: string; busType: string; plateNumber: string };
+  trip: { id: number; routeId: number; departAt: string; arriveAt: string; originCity: string; destinationCity: string; busType: string; plateNumber: string };
   pickupStop: { id: number; name: string; address: string };
   dropoffStop: { id: number; name: string; address: string };
   /** checkedInAt: lúc soát vé lên xe (F24) */
-  seats: { seatId: number; code: string; passengerName: string | null; price: number; checkedInAt?: string | null }[];
+  seats: { seatId: number; code: string; passengerName: string | null; gender?: Gender | null; price: number; checkedInAt?: string | null }[];
   /** Có khi vừa hủy vé đã thanh toán */
   cancelFee?: number;
   feePercent?: number;
+  /** F19: đổi được sang chuyến khác (đã thanh toán, còn ít nhất 12 giờ) */
+  canChange?: boolean;
   /** F20: đánh giá được (đã thanh toán, chuyến đã đến nơi, chưa đánh giá) */
   canReview?: boolean;
   review?: { rating: number; comment: string | null } | null;

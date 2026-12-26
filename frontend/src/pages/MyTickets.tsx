@@ -1,4 +1,4 @@
-import { DownloadOutlined } from '@ant-design/icons';
+import { DownloadOutlined, SwapOutlined } from '@ant-design/icons';
 import { Empty, Input, Modal, Popconfirm, Rate, Segmented, Skeleton, Tooltip } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -104,7 +104,7 @@ export function MyTickets() {
       <div className="page-head">
         <div>
           <h1>Vé của tôi</h1>
-          <p className="muted">Xem mã QR lên xe, tải vé PDF hoặc hủy vé. Hủy vé mất phí 10% nếu trước giờ chạy 24 giờ, 30% nếu từ 4 đến 24 giờ; dưới 4 giờ thì không hủy được.</p>
+          <p className="muted">Xem mã QR lên xe, tải vé PDF hoặc hủy vé. Hủy vé mất phí 10% nếu trước giờ chạy 24 giờ, 30% nếu từ 4 đến 24 giờ; dưới 4 giờ thì không hủy được. Đổi vé miễn phí trước giờ chạy ít nhất 12 giờ.</p>
         </div>
         <Segmented
           value={tab}
@@ -143,6 +143,11 @@ export function MyTickets() {
                     <button className="btn-outline" onClick={() => pdf(b)}>
                       <DownloadOutlined /> Tải vé PDF
                     </button>
+                  )}
+                  {b.canChange && (
+                    <Link className="btn-outline" to={`/doi-ve/${b.code}`}>
+                      <SwapOutlined /> Đổi vé
+                    </Link>
                   )}
                   {b.status === 'PAID' && future && !quote && (
                     <Tooltip title="Theo chính sách, vé chỉ hủy được trước giờ khởi hành ít nhất 4 giờ. Bạn có thể gửi yêu cầu hỗ trợ.">

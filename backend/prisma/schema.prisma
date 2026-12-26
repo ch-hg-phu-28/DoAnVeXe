@@ -31,7 +31,7 @@ enum SupportStatus {
   CLOSED
 }
 
-/// F04: giới tính hành khách (dùng cho hành khách thường đi)
+/// F04, F10: giới tính hành khách (hành khách thường đi, ghế dành cho nữ)
 enum Gender {
   MALE
   FEMALE
@@ -189,14 +189,16 @@ model SeatLayout {
 }
 
 model Seat {
-  id        Int        @id @default(autoincrement())
-  layoutId  Int        @map("layout_id")
-  code      String // ví dụ A01 (tầng dưới), B01 (tầng trên)
-  floor     Int
-  rowNo     Int        @map("row_no")
-  colNo     Int        @map("col_no")
-  layout    SeatLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
-  tripSeats TripSeat[]
+  id         Int        @id @default(autoincrement())
+  layoutId   Int        @map("layout_id")
+  code       String // ví dụ A01 (tầng dưới), B01 (tầng trên)
+  floor      Int
+  rowNo      Int        @map("row_no")
+  colNo      Int        @map("col_no")
+  /// F10: ghế chỉ bán cho hành khách nữ
+  femaleOnly Boolean    @default(false) @map("female_only")
+  layout     SeatLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  tripSeats  TripSeat[]
 
   @@unique([layoutId, code])
   @@map("seats")
@@ -253,41 +255,43 @@ model TripSeat {
 }
 
 model Booking {
-  id             Int            @id @default(autoincrement())
-  code           String         @unique // mã vé ngẫu nhiên, không dùng id tăng dần
-  userId         Int?           @map("user_id")
-  tripId         Int            @map("trip_id")
-  pickupStopId   Int            @map("pickup_stop_id")
-  dropoffStopId  Int            @map("dropoff_stop_id")
-  contactName    String         @map("contact_name")
-  contactPhone   String         @map("contact_phone")
-  contactEmail   String         @map("contact_email")
-  couponId       Int?           @map("coupon_id")
+  id                Int            @id @default(autoincrement())
+  code              String         @unique // mã vé ngẫu nhiên, không dùng id tăng dần
+  userId            Int?           @map("user_id")
+  tripId            Int            @map("trip_id")
+  pickupStopId      Int            @map("pickup_stop_id")
+  dropoffStopId     Int            @map("dropoff_stop_id")
+  contactName       String         @map("contact_name")
+  contactPhone      String         @map("contact_phone")
+  contactEmail      String         @map("contact_email")
+  couponId          Int?           @map("coupon_id")
   /// Đơn đang giữ 1 lượt dùng mã (coupons.used_count đã tính lượt này)
-  couponReserved Boolean        @default(false) @map("coupon_reserved")
-  discountAmount Int            @default(0) @map("discount_amount")
-  totalAmount    Int            @map("total_amount") // số tiền phải trả, đã trừ giảm giá
-  status         BookingStatus  @default(PENDING_PAYMENT)
-  expiresAt      DateTime       @map("expires_at")
-  cancelledAt    DateTime?      @map("cancelled_at")
-  refundAmount   Int?           @map("refund_amount")
+  couponReserved    Boolean        @default(false) @map("coupon_reserved")
+  discountAmount    Int            @default(0) @map("discount_amount")
+  totalAmount       Int            @map("total_amount") // số tiền phải trả, đã trừ giảm giá
+  status            BookingStatus  @default(PENDING_PAYMENT)
+  expiresAt         DateTime       @map("expires_at")
+  cancelledAt       DateTime?      @map("cancelled_at")
+  refundAmount      Int?           @map("refund_amount")
   /// F33: đã gửi email nhắc lịch trước giờ chạy (null = chưa gửi)
-  reminderSentAt DateTime?      @map("reminder_sent_at")
+  reminderSentAt    DateTime?      @map("reminder_sent_at")
   /// F23: kênh bán; vé bán tại quầy thì soldById là nhân viên bán, userId để trống
-  channel        BookingChannel @default(ONLINE)
-  soldById       Int?           @map("sold_by_id")
-  createdAt      DateTime       @default(now()) @map("created_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
-  user           User?          @relation(fields: [userId], references: [id])
-  soldBy         User?          @relation("SoldBookings", fields: [soldById], references: [id])
-  trip           Trip           @relation(fields: [tripId], references: [id])
-  pickupStop     Stop           @relation("PickupStop", fields: [pickupStopId], references: [id])
-  dropoffStop    Stop           @relation("DropoffStop", fields: [dropoffStopId], references: [id])
-  coupon         Coupon?        @relation(fields: [couponId], references: [id])
-  items          BookingItem[]
-  payments       Payment[]
-  tripSeats      TripSeat[]
-  review         Review?
+  channel           BookingChannel @default(ONLINE)
+  soldById          Int?           @map("sold_by_id")
+  /// F19: chuyến cũ của lần đổi vé gần nhất (null = chưa đổi)
+  changedFromTripId Int?           @map("changed_from_trip_id")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+  user              User?          @relation(fields: [userId], references: [id])
+  soldBy            User?          @relation("SoldBookings", fields: [soldById], references: [id])
+  trip              Trip           @relation(fields: [tripId], references: [id])
+  pickupStop        Stop           @relation("PickupStop", fields: [pickupStopId], references: [id])
+  dropoffStop       Stop           @relation("DropoffStop", fields: [dropoffStopId], references: [id])
+  coupon            Coupon?        @relation(fields: [couponId], references: [id])
+  items             BookingItem[]
+  payments          Payment[]
+  tripSeats         TripSeat[]
+  review            Review?
 
   @@index([userId])
   @@index([contactPhone])
@@ -300,6 +304,8 @@ model BookingItem {
   bookingId     Int       @map("booking_id")
   tripSeatId    Int       @map("trip_seat_id")
   passengerName String?   @map("passenger_name")
+  /// F10: bắt buộc là FEMALE nếu ngồi ghế dành cho nữ
+  gender        Gender?
   price         Int
   /// F24: lúc nhân viên soát vé lên xe (null = chưa lên xe)
   checkedInAt   DateTime? @map("checked_in_at")

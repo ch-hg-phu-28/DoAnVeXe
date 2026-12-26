@@ -1,4 +1,4 @@
-import { Alert, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Segmented, Switch, Table, Tag } from 'antd';
+import { Alert, Checkbox, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Skeleton, Switch, Table, Tag } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../api';
@@ -220,5 +220,136 @@ export function SupportPanel() {
         )}
       </Modal>
     </div>
+  );
+}
+
+/** F32: tài liệu chatbot dùng để trả lời chính sách */
+interface KbDoc {
+  id: number;
+  title: string;
+  content: string;
+  updatedAt: string;
+}
+
+/** F32: thêm, sửa, xóa tri thức chatbot */
+export function KbPanel() {
+  const [rows, setRows] = useState<KbDoc[] | null>(null);
+  const [editing, setEditing] = useState<Partial<KbDoc> | null>(null);
+  const [form] = Form.useForm();
+  const load = () => api<KbDoc[]>('/admin/kb').then(setRows).catch((e) => {
+    setRows([]);
+    message.error(errMsg(e, 'Không tải được tài liệu'));
+  });
+  useEffect(() => {
+    load();
+  }, []);
+  useEffect(() => {
+    if (editing) form.setFieldsValue({ title: editing.title, content: editing.content });
+    else form.resetFields();
+  }, [editing]);
+
+  const save = async (v: { title: string; content: string }) => {
+    try {
+      if (editing?.id) await api(`/admin/kb/${editing.id}`, { method: 'PATCH', body: v });
+      else await api('/admin/kb', { method: 'POST', body: v });
+      setEditing(null);
+      load();
+      message.success('Đã lưu. Chatbot dùng nội dung mới ngay ở câu hỏi tiếp theo.');
+    } catch (e) {
+      message.error(errMsg(e, 'Không lưu được'));
+    }
+  };
+  const del = async (id: number) => {
+    try {
+      await api(`/admin/kb/${id}`, { method: 'DELETE' });
+      load();
+    } catch (e) {
+      message.error(errMsg(e, 'Không xóa được'));
+    }
+  };
+
+  return (
+    <div>
+      <p className="hint">Chatbot tra cứu các tài liệu này khi khách hỏi về chính sách, hành lý, đổi trả… Sửa ở đây thì câu trả lời đổi theo, không cần sửa code.</p>
+      <div className="toolbar">
+        <button className="btn-primary" onClick={() => setEditing({})}>
+          Thêm tài liệu
+        </button>
+      </div>
+      {!rows && <Skeleton active />}
+      {rows?.length === 0 && <Empty description="Chưa có tài liệu nào" />}
+      {rows?.map((d) => (
+        <section key={d.id} className="card kb-item">
+          <div className="page-head">
+            <h3>{d.title}</h3>
+            <span className="row-actions">
+              <button className="btn-ghost" onClick={() => setEditing(d)}>
+                Sửa
+              </button>
+              <Popconfirm title="Xóa tài liệu này?" okText="Xóa" cancelText="Không" onConfirm={() => del(d.id)}>
+                <button className="btn-ghost danger">Xóa</button>
+              </Popconfirm>
+            </span>
+          </div>
+          <p>{d.content}</p>
+          <small className="muted">Cập nhật {fmtDateTime(d.updatedAt)}</small>
+        </section>
+      ))}
+      <Modal open={!!editing} title={editing?.id ? 'Sửa tài liệu' : 'Thêm tài liệu'} onCancel={() => setEditing(null)} onOk={() => form.submit()} okText="Lưu" cancelText="Hủy" width={640} forceRender>
+        <Form form={form} layout="vertical" onFinish={save} requiredMark={false}>
+          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, whitespace: true, min: 2, max: 200, message: 'Tiêu đề từ 2 đến 200 ký tự' }]}>
+            <Input id="kb-title" />
+          </Form.Item>
+          <Form.Item name="content" label="Nội dung" rules={[{ required: true, whitespace: true, min: 2, max: 10000, message: 'Nội dung từ 2 đến 10.000 ký tự' }]}>
+            <Input.TextArea id="kb-content" rows={6} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+interface ChatSession {
+  id: string;
+  startedAt: string;
+  user: string;
+  count: number;
+  messages: { id: number; role: string; content: string; createdAt: string }[];
+}
+
+/** F32: 100 cuộc trò chuyện với chatbot gần nhất, bấm dấu + để xem nội dung */
+export function ChatsPanel() {
+  const [rows, setRows] = useState<ChatSession[] | null>(null);
+  useEffect(() => {
+    api<ChatSession[]>('/admin/chats').then(setRows).catch((e) => {
+      setRows([]);
+      message.error(errMsg(e, 'Không tải được lịch sử chat'));
+    });
+  }, []);
+  return (
+    <Table
+      size="small"
+      rowKey="id"
+      loading={!rows}
+      dataSource={rows ?? []}
+      scroll={{ x: true }}
+      expandable={{
+        expandedRowRender: (s) => (
+          <div className="chat-log">
+            {s.messages.map((m) => (
+              <div key={m.id} className={`msg ${m.role === 'user' ? 'user' : 'bot'}`}>
+                <div className="msg-text">{m.content}</div>
+              </div>
+            ))}
+          </div>
+        ),
+      }}
+      columns={[
+        { title: 'Bắt đầu', dataIndex: 'startedAt', render: fmtDateTime },
+        { title: 'Người dùng', dataIndex: 'user' },
+        { title: 'Số tin', dataIndex: 'count', align: 'right' },
+        { title: 'Câu hỏi đầu', render: (_, s) => s.messages.find((m) => m.role === 'user')?.content ?? '' },
+      ]}
+    />
   );
 }

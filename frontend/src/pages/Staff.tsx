@@ -80,6 +80,7 @@ interface CounterForm {
   contactPhone: string;
   contactEmail?: string;
   names?: string[];
+  genders?: 'FEMALE'[];
 }
 
 /** F23: chọn chuyến → chọn ghế (nhân viên giữ ghế) → nhập thông tin khách → thu tiền mặt, xuất vé */
@@ -112,6 +113,7 @@ function CounterSale() {
           contactPhone: v.contactPhone.trim(),
           contactEmail: v.contactEmail?.trim() || undefined,
           passengerNames: picked.seatIds.map((_, i) => v.names?.[i]?.trim() || v.contactName.trim()),
+          passengerGenders: picked.seatIds.map((_, i) => v.genders?.[i] ?? null),
         },
       });
       setDone(b);
@@ -201,6 +203,14 @@ function CounterSale() {
               <Input id={`c-pax-${code}`} placeholder="Để trống = người mua" />
             </Form.Item>
           ))}
+          {picked?.seatCodes.map(
+            (code, i) =>
+              picked.femaleOnly?.[i] && (
+                <Form.Item key={`g-${code}`} name={['genders', i]} label={`Ghế ${code} dành cho nữ`} rules={[{ required: true, message: 'Xác nhận hành khách là nữ hoặc chọn ghế khác' }]}>
+                  <Select id={`c-gender-${code}`} placeholder="Giới tính hành khách" options={[{ value: 'FEMALE', label: 'Nữ' }]} />
+                </Form.Item>
+              ),
+          )}
           {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
           <div className="ticket-actions">
             <button className="btn-primary" type="submit" disabled={saving}>

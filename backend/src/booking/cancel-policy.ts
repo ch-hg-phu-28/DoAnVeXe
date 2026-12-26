@@ -8,6 +8,11 @@ export const CANCEL_RULES: { minHoursBefore: number; feePercent: number }[] = [
   { minHoursBefore: 4, feePercent: 30 },
 ];
 
+/** F19: đổi vé miễn phí trước giờ khởi hành ít nhất chừng này giờ (quy tắc mẫu của nhóm) */
+export const CHANGE_MIN_HOURS = 12;
+
+export const canChange = (departAt: Date, now: Date = new Date()) => departAt.getTime() - now.getTime() >= CHANGE_MIN_HOURS * 3_600_000;
+
 export interface CancelQuote {
   allowed: boolean;
   feePercent: number;

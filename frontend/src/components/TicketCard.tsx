@@ -1,14 +1,18 @@
-import { EnvironmentOutlined, QrcodeOutlined } from '@ant-design/icons';
+import { CarOutlined, EnvironmentOutlined, QrcodeOutlined } from '@ant-design/icons';
 import { Tag } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { STATUS, dayShift, duration, fmtDate, fmtTime, mapsLink, money } from '../format';
 import type { Booking } from '../types';
 import { TicketQr } from './TicketQr';
+
+// Bản đồ theo dõi chuyến (Leaflet) khá nặng: chỉ tải khi khách bấm xem
+const TripTracker = lazy(() => import('./TripTracker').then((m) => ({ default: m.TripTracker })));
 
 /** Thẻ vé dùng chung cho Vé của tôi (F16), Tra cứu vé (F17) và vé bán tại quầy (F23) */
 export function TicketCard({ b, actions }: { b: Booking; actions?: ReactNode }) {
   const st = STATUS[b.status] ?? { label: b.status, color: 'default' };
   const [showQr, setShowQr] = useState(false);
+  const [track, setTrack] = useState(false);
   return (
     <article className="ticket">
       <div className="ticket-head">
@@ -47,6 +51,14 @@ export function TicketCard({ b, actions }: { b: Booking; actions?: ReactNode }) 
                 <button className="link" onClick={() => setShowQr(true)}>
                   <QrcodeOutlined /> Hiện mã QR lên xe
                 </button>
+              )}
+              <button className="btn-outline tt-open" onClick={() => setTrack(true)}>
+                <CarOutlined /> Theo dõi chuyến xe
+              </button>
+              {track && (
+                <Suspense fallback={null}>
+                  <TripTracker b={b} open={track} onClose={() => setTrack(false)} />
+                </Suspense>
               )}
             </div>
           )}

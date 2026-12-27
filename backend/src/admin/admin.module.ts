@@ -27,7 +27,7 @@ export class KbDto {
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   // ---------- F29 quản lý người dùng, phân quyền ----------
 
@@ -89,7 +89,7 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly mail: MailService,
     private readonly statsService: StatsService,
-  ) {}
+  ) { }
 
   /** F30: thống kê theo ngày khởi hành trong khoảng ?from=&to= (YYYY-MM-DD, giờ Việt Nam, tối đa 366 ngày) */
   @ApiOperation({ summary: 'F30: thống kê doanh thu, tỉ lệ lấp đầy theo khoảng ngày [ADMIN]' })
@@ -128,32 +128,27 @@ export class AdminController {
   }
 
   /** F32: tài liệu chatbot dùng để trả lời câu hỏi chính sách */
-  @ApiOperation({ summary: 'F32: danh sách tài liệu tri thức của chatbot [ADMIN]' })
   @Get('kb')
   kb() {
     return this.admin.kbList();
   }
 
-  @ApiOperation({ summary: 'F32: thêm tài liệu tri thức [ADMIN]' })
   @Post('kb')
   kbCreate(@Body() dto: KbDto) {
     return this.admin.kbCreate(dto);
   }
 
-  @ApiOperation({ summary: 'F32: sửa tài liệu tri thức [ADMIN]' })
   @Patch('kb/:id')
   kbUpdate(@Param('id', ParseIntPipe) id: number, @Body() dto: KbDto) {
     return this.admin.kbUpdate(id, dto);
   }
 
-  @ApiOperation({ summary: 'F32: xóa tài liệu tri thức [ADMIN]' })
   @Delete('kb/:id')
   kbDelete(@Param('id', ParseIntPipe) id: number) {
     return this.admin.kbDelete(id);
   }
 
   /** F32: lịch sử trò chuyện với chatbot (100 cuộc gần nhất) */
-  @ApiOperation({ summary: 'F32: 100 cuộc trò chuyện với chatbot gần nhất [ADMIN]' })
   @Get('chats')
   chats() {
     return this.admin.chats();
@@ -161,4 +156,4 @@ export class AdminController {
 }
 
 @Module({ controllers: [AdminController], providers: [AdminService, StatsService] })
-export class AdminModule {}
+export class AdminModule { }

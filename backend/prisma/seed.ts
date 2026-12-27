@@ -19,6 +19,7 @@ function vnTime(dayOffset: number, hour: number, minute = 0): Date {
 async function main() {
   // Xóa theo thứ tự phụ thuộc
   await prisma.$transaction([
+    prisma.review.deleteMany(),
     prisma.payment.deleteMany(),
     prisma.bookingItem.deleteMany(),
     prisma.tripSeat.deleteMany(),
@@ -48,12 +49,13 @@ async function main() {
 
   const operator = await prisma.operator.create({ data: { name: 'Nhà xe Demo', hotline: '1900 0000 (mẫu)' } });
 
+  // F10: hàng cuối tầng dưới của xe giường nằm và 1 ghế cuối của limousine dành cho nữ
   const sleeper = await prisma.seatLayout.create({
-    data: { name: 'Giường nằm 2 tầng 36 chỗ', floors: 2, rows: 6, cols: 3, seats: { create: generateSeats(2, 6, 3) } },
+    data: { name: 'Giường nằm 2 tầng 36 chỗ', floors: 2, rows: 6, cols: 3, seats: { create: generateSeats(2, 6, 3).map((s) => ({ ...s, femaleOnly: s.floor === 1 && s.rowNo === 6 })) } },
     include: { seats: true },
   });
   const limo = await prisma.seatLayout.create({
-    data: { name: 'Limousine 9 chỗ', floors: 1, rows: 3, cols: 3, seats: { create: generateSeats(1, 3, 3) } },
+    data: { name: 'Limousine 9 chỗ', floors: 1, rows: 3, cols: 3, seats: { create: generateSeats(1, 3, 3).map((s) => ({ ...s, femaleOnly: s.rowNo === 3 && s.colNo === 3 })) } },
     include: { seats: true },
   });
 
@@ -141,11 +143,15 @@ async function main() {
         title: 'Thời gian giữ ghế',
         content: 'Ghế được giữ 10 phút sau khi chọn. Sau khi tạo đơn, khách có 8 phút để thanh toán.',
       },
+      {
+        title: 'Đổi vé (mẫu của nhóm)',
+        content: 'Vé đã thanh toán được đổi sang chuyến khác cùng tuyến trước giờ khởi hành ít nhất 12 giờ, không mất phí. Chuyến mới rẻ hơn thì khách được hoàn phần chênh lệch; chưa hỗ trợ đổi sang chuyến đắt hơn.',
+      },
       { title: 'Hành lý (mẫu)', content: 'Mỗi khách được mang 20 kg hành lý ký gửi và 1 túi xách nhỏ.' },
     ],
   });
 
-  console.log(`Seed xong: 3 tài khoản, 2 tuyến, 2 xe, ${tripCount} chuyến, 3 mã giảm giá, 3 tài liệu chính sách.`);
+  console.log(`Seed xong: 3 tài khoản, 2 tuyến, 2 xe, ${tripCount} chuyến, 3 mã giảm giá, 4 tài liệu chính sách.`);
   console.log('Đăng nhập thử: admin@example.com / khach@example.com, mật khẩu = SEED_PASSWORD trong .env');
 }
 

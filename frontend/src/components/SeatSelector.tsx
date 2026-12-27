@@ -1,4 +1,4 @@
-import { ClockCircleOutlined, EnvironmentOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, EnvironmentOutlined, WomanOutlined } from '@ant-design/icons';
 import { Radio, Spin, Tooltip } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -27,8 +27,12 @@ interface Props {
   tripId: number;
   busType: string;
   departAt: string;
-  /** book: khách đặt vé (mặc định) · counter: nhân viên bán tại quầy */
-  mode?: 'book' | 'counter';
+  /** book: khách đặt vé (mặc định) · counter: nhân viên bán tại quầy · change: đổi vé (F19, giữ nguyên điểm đón/trả) */
+  mode?: 'book' | 'counter' | 'change';
+  /** F19: phải chọn đúng số ghế này */
+  exactCount?: number;
+  /** F19: đang gửi yêu cầu, khóa nút tiếp tục */
+  submitting?: boolean;
   continueLabel?: string;
   /** Không truyền thì chuyển sang trang nhập thông tin hành khách (/dat-ve) */
   onContinue?: (p: PickedSeats) => void;
@@ -38,7 +42,7 @@ interface Props {
  * F08: sơ đồ ghế 1–2 tầng, đổi màu realtime khi người khác giữ/mua.
  * F09: bấm ghế là giữ ghế, có đồng hồ đếm ngược. F11: chọn điểm đón/trả, xem giờ đón dự kiến, mở bản đồ.
  */
-export function SeatSelector({ tripId, busType, departAt, mode = 'book', continueLabel, onContinue }: Props) {
+export function SeatSelector({ tripId, busType, departAt, mode = 'book', exactCount, submitting = false, continueLabel, onContinue }: Props) {
   const { user, requireLogin } = useAuth();
   const nav = useNavigate();
   const [map, setMap] = useState<SeatMap | null>(null);
@@ -117,10 +121,12 @@ export function SeatSelector({ tripId, busType, departAt, mode = 'book', continu
     }
     if (busy) return;
     if (seat.status === 'AVAILABLE') {
-      if (mine.length >= MAX_SEATS) {
-        message.info(`Mỗi lần đặt tối đa ${MAX_SEATS} ghế`);
+      const max = exactCount ?? MAX_SEATS;
+      if (mine.length >= max) {
+        message.info(exactCount ? `Vé này có ${exactCount} ghế, hãy bỏ chọn ghế cũ trước` : `Mỗi lần đặt tối đa ${MAX_SEATS} ghế`);
         return;
       }
+      if (seat.femaleOnly) message.info(`Ghế ${seat.code} dành cho nữ, hành khách ngồi ghế này phải khai giới tính Nữ`);
       setBusy(seat.seatId);
       mineRef.current.add(seat.seatId);
       try {
@@ -176,6 +182,8 @@ export function SeatSelector({ tripId, busType, departAt, mode = 'book', continu
   const price = map.trip.basePrice;
   const total = price * selected.length;
 
+  const wrongCount = exactCount !== undefined && selected.length !== exactCount;
+
   const goNext = () => {
     if (!selected.length || !pickup || !dropoff) {
       message.warning('Chọn ít nhất 1 ghế, điểm đón và điểm trả');
@@ -191,6 +199,7 @@ export function SeatSelector({ tripId, busType, departAt, mode = 'book', continu
       tripId,
       seatIds: selected.map((s) => s.seatId),
       seatCodes: selected.map((s) => s.code),
+      femaleOnly: selected.map((s) => s.femaleOnly),
       price,
       pickupStopId: pickup,
       dropoffStopId: dropoff,
@@ -240,6 +249,11 @@ export function SeatSelector({ tripId, busType, departAt, mode = 'book', continu
           <span>
             <i className="seat-dot SOLD" /> Đã bán
           </span>
+          {map.seats.some((s) => s.femaleOnly) && (
+            <span>
+              <i className="seat-dot AVAILABLE female" /> Dành cho nữ
+            </span>
+          )}
           <span className={`live ${live ? 'on' : ''}`}>{live ? '● Cập nhật trực tiếp' : '○ Đang kết nối…'}</span>
         </div>
         <div className="decks">
@@ -253,17 +267,20 @@ export function SeatSelector({ tripId, busType, departAt, mode = 'book', continu
                 {map.seats
                   .filter((s) => s.floor === floor)
                   .map((s) => (
-                    <Tooltip key={s.seatId} trigger={NO_HOVER ? [] : ['hover']} title={`${s.code} · ${money(price)} · ${STATUS_TEXT[s.status]}`}>
+                    <Tooltip key={s.seatId} trigger={NO_HOVER ? [] : ['hover']} title={`${s.code} · ${money(price)} · ${STATUS_TEXT[s.status]}${s.femaleOnly ? ' · Dành cho nữ' : ''}`}>
                       <button
                         type="button"
-                        className={`seat ${s.status} ${sleeper ? 'sleeper' : ''} ${busy === s.seatId ? 'busy' : ''}`}
+                        className={`seat ${s.status} ${sleeper ? 'sleeper' : ''} ${s.femaleOnly ? 'female' : ''} ${busy === s.seatId ? 'busy' : ''}`}
                         style={{ gridRow: s.rowNo, gridColumn: s.colNo }}
                         disabled={s.status === 'SOLD' || s.status === 'HELD' || s.status === 'BLOCKED'}
                         aria-pressed={s.status === 'HELD_BY_ME'}
-                        aria-label={`Ghế ${s.code}, ${STATUS_TEXT[s.status]}`}
+                        aria-label={`Ghế ${s.code}, ${STATUS_TEXT[s.status]}${s.femaleOnly ? ', dành cho nữ' : ''}`}
                         onClick={() => toggle(s)}
                       >
-                        <span className="seat-code">{s.code}</span>
+                        <span className="seat-code">
+                          {s.femaleOnly && <WomanOutlined className="seat-icon" />}
+                          {s.code}
+                        </span>
                         <small className="seat-sub">
                           {s.status === 'SOLD' || s.status === 'BLOCKED' ? 'Đã bán' : s.status === 'HELD' ? 'Đang giữ' : `${Math.round(price / 1000)}k`}
                         </small>
@@ -282,26 +299,30 @@ export function SeatSelector({ tripId, busType, departAt, mode = 'book', continu
             <ClockCircleOutlined /> Ghế được giữ cho bạn trong <b>{mmss(left)}</b>
           </div>
         )}
-        <h4>
-          <EnvironmentOutlined /> Điểm đón
-        </h4>
-        <Radio.Group value={pickup} onChange={(e) => setPickup(e.target.value)} className="stop-list">
-          {pickups.map((s) => (
-            <Radio key={s.id} value={s.id}>
-              {stopLabel(s)}
-            </Radio>
-          ))}
-        </Radio.Group>
-        <h4>
-          <EnvironmentOutlined /> Điểm trả
-        </h4>
-        <Radio.Group value={dropoff} onChange={(e) => setDropoff(e.target.value)} className="stop-list">
-          {dropoffs.map((s) => (
-            <Radio key={s.id} value={s.id}>
-              {stopLabel(s)}
-            </Radio>
-          ))}
-        </Radio.Group>
+        {mode !== 'change' && (
+          <>
+            <h4>
+              <EnvironmentOutlined /> Điểm đón
+            </h4>
+            <Radio.Group value={pickup} onChange={(e) => setPickup(e.target.value)} className="stop-list">
+              {pickups.map((s) => (
+                <Radio key={s.id} value={s.id}>
+                  {stopLabel(s)}
+                </Radio>
+              ))}
+            </Radio.Group>
+            <h4>
+              <EnvironmentOutlined /> Điểm trả
+            </h4>
+            <Radio.Group value={dropoff} onChange={(e) => setDropoff(e.target.value)} className="stop-list">
+              {dropoffs.map((s) => (
+                <Radio key={s.id} value={s.id}>
+                  {stopLabel(s)}
+                </Radio>
+              ))}
+            </Radio.Group>
+          </>
+        )}
 
         <div className="seat-summary">
           <div className="row">
@@ -324,9 +345,10 @@ export function SeatSelector({ tripId, busType, departAt, mode = 'book', continu
               <ClockCircleOutlined /> Giữ ghế còn <b>{mmss(left)}</b>
             </div>
           )}
-          <button className="btn-primary btn-block" disabled={!selected.length} onClick={goNext}>
+          <button className="btn-primary btn-block" disabled={!selected.length || wrongCount || submitting} onClick={goNext}>
             {continueLabel ?? (mode === 'counter' ? 'Nhập thông tin khách' : 'Tiếp tục')}
           </button>
+          {wrongCount && <p className="hint">Chọn đúng {exactCount} ghế để đổi vé.</p>}
           {!user && <p className="hint">Bấm vào ghế để chọn, hệ thống sẽ yêu cầu đăng nhập.</p>}
         </div>
       </div>

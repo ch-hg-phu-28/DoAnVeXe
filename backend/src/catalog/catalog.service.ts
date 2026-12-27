@@ -141,6 +141,7 @@ export class CatalogService {
       })
       .map((t) => ({
         id: t.id,
+        routeId: t.routeId,
         departAt: t.departAt,
         arriveAt: t.arriveAt,
         basePrice: t.basePrice,

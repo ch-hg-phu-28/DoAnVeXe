@@ -25,9 +25,13 @@ export enum ErrorCode {
   SEAT_TAKEN = 'SEAT_TAKEN',
   SEAT_NOT_HELD = 'SEAT_NOT_HELD',
   TOO_MANY_SEATS = 'TOO_MANY_SEATS',
+  /** F10: ghế dành cho nữ nhưng hành khách không khai giới tính Nữ */
+  FEMALE_ONLY_SEAT = 'FEMALE_ONLY_SEAT',
 
   BOOKING_NOT_PAYABLE = 'BOOKING_NOT_PAYABLE',
   BOOKING_NOT_CANCELLABLE = 'BOOKING_NOT_CANCELLABLE',
+  /** F19: vé không đủ điều kiện đổi, hoặc chuyến mới không phù hợp */
+  BOOKING_NOT_CHANGEABLE = 'BOOKING_NOT_CHANGEABLE',
   /** F20: chưa được đánh giá (chuyến chưa đến nơi, vé chưa thanh toán) hoặc đã đánh giá rồi */
   REVIEW_NOT_ALLOWED = 'REVIEW_NOT_ALLOWED',
   COUPON_INVALID = 'COUPON_INVALID',

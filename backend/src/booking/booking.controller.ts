@@ -98,7 +98,6 @@ export class BookingController {
 
   /** F19: đổi sang chuyến khác cùng tuyến, trước giờ chạy ít nhất 12 giờ, giá bằng hoặc rẻ hơn */
   @HttpCode(200)
-  @ApiOperation({ summary: 'F19: đổi vé sang chuyến khác cùng tuyến' })
   @Post(':code/change')
   change(@Param('code') code: string, @CurrentUser() user: AuthUser, @Body() dto: ChangeTripDto) {
     return this.booking.changeTrip(code, user, dto);

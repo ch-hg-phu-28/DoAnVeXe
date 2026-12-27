@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsOptional, IsString, Length } from 'class-validator';
@@ -27,7 +27,7 @@ export class KbDto {
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   // ---------- F29 quản lý người dùng, phân quyền ----------
 
@@ -89,15 +89,17 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly mail: MailService,
     private readonly statsService: StatsService,
-  ) {}
+  ) { }
 
   /** F30: thống kê theo ngày khởi hành trong khoảng ?from=&to= (YYYY-MM-DD, giờ Việt Nam, tối đa 366 ngày) */
+  @ApiOperation({ summary: 'F30: thống kê doanh thu, tỉ lệ lấp đầy theo khoảng ngày [ADMIN]' })
   @Get('stats')
   stats(@Query() q: StatsQuery) {
     return this.statsService.stats(q);
   }
 
   /** F30: tải thống kê dạng Excel (.xlsx), cùng khoảng ngày và cách tính với /admin/stats */
+  @ApiOperation({ summary: 'F30: tải thống kê dạng Excel [ADMIN]' })
   @Get('stats/export')
   async statsExcel(@Query() q: StatsQuery, @Res() res: Response) {
     const buf = await this.statsService.excel(q);
@@ -107,16 +109,19 @@ export class AdminController {
   }
 
   /** F33: hộp thư thử nghiệm – 100 email server gửi gần nhất (mới nhất trước) */
+  @ApiOperation({ summary: 'F33: 100 email server gửi gần nhất [ADMIN]' })
   @Get('mails')
   mails() {
     return this.mail.recent();
   }
 
+  @ApiOperation({ summary: 'F29: danh sách người dùng, tìm theo email, họ tên, số điện thoại [ADMIN]' })
   @Get('users')
   users(@Query('q') q?: string) {
     return this.admin.users(q);
   }
 
+  @ApiOperation({ summary: 'F29: đổi vai trò, khóa hoặc mở khóa tài khoản [ADMIN]' })
   @Patch('users/:id')
   updateUser(@Param('id', ParseIntPipe) id: number, @CurrentUser() me: AuthUser, @Body() dto: UpdateUserDto) {
     return this.admin.updateUser(id, me, dto);
@@ -151,4 +156,4 @@ export class AdminController {
 }
 
 @Module({ controllers: [AdminController], providers: [AdminService, StatsService] })
-export class AdminModule {}
+export class AdminModule { }

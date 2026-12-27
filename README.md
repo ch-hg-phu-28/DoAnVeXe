@@ -1,31 +1,44 @@
 # DoAnVeXe – Website đặt vé xe khách liên tỉnh có chọn ghế, tích hợp Chatbot AI
 
-NestJS + Prisma (PostgreSQL) + Redis (giữ ghế) + Socket.IO (cập nhật ghế realtime).
+- Backend: NestJS + Prisma (PostgreSQL) + Redis (giữ ghế) + Socket.IO (cập nhật ghế realtime).
+- Frontend: React + Vite + Ant Design, bản đồ Leaflet/OpenStreetMap.
 
 ## Chạy trên máy dev
 
 Cần: Node.js 22, Docker.
+
+Cửa sổ dòng lệnh 1, chạy backend:
 
 ```bash
 docker compose up -d
 cd backend
 cp .env.example .env
 npm install
-npx prisma migrate dev
+npx prisma migrate deploy
 npm run db:seed
 npm run start:dev
-cd frontend (Kiểm tra đã cài đạt nodejs chưa)
+```
+
+Cửa sổ dòng lệnh 2, chạy trang web:
+
+```bash
+cd frontend
 npm install
 npm run dev
 ```
 
-Nếu máy chưa có Docker Compose (`docker compose` báo "unknown command"), thay dòng đầu bằng 2 lệnh:
+- `npm run db:seed` nạp lại dữ liệu mẫu và **xóa dữ liệu đang có**, chỉ dùng trên máy dev.
+- Backend không chạy ở cổng 3000 thì tạo `frontend/.env` với `VITE_API_URL=http://localhost:<cổng>/api`.
+- Sau khi kéo code mới có migration: chạy lại `npx prisma migrate deploy` và `npx prisma generate` trong `backend`.
+
+Nếu máy chưa có Docker Compose (`docker compose` báo "unknown command"), thay `docker compose up -d` bằng 2 lệnh:
 
 ```bash
 docker run -d --name datve-pg -e POSTGRES_USER=datve -e POSTGRES_PASSWORD=datve -e POSTGRES_DB=datve -p 5432:5432 -v datve-pgdata:/var/lib/postgresql/data postgres:16
 docker run -d --name datve-redis -p 6379:6379 redis:7
 ```
 
+- Trang web: http://localhost:5173
 - API: http://localhost:3000/api
 - Tài liệu API (Swagger, thử gọi trực tiếp): http://localhost:3000/api/docs
 - Kiểm tra server + database: http://localhost:3000/api/health
@@ -39,20 +52,24 @@ backend/
 │   ├── schema.prisma        # Toàn bộ bảng CSDL
 │   ├── migrations/          # Lịch sử thay đổi bảng (commit lên git)
 │   └── seed.ts              # Dữ liệu mẫu
-├── scripts/
-│   └── concurrency-hold.ts  # Kiểm thử N người cùng giữ 1 ghế
+├── scripts/                 # Kiểm thử qua API từng chức năng, kiểm thử N người cùng giữ 1 ghế
 └── src/
     ├── main.ts              # Khởi động, Swagger, validate, định dạng phản hồi
     ├── app.module.ts        # Ghép module, guard toàn cục, /api/health
     ├── common/              # Dùng chung: mã lỗi, filter, interceptor, guard, decorator
     ├── config/              # Kiểm tra biến môi trường
     ├── prisma/  redis/      # Kết nối PostgreSQL, Redis
-    ├── auth/                # Đăng ký, đăng nhập, JWT                 (TV3)
+    ├── auth/                # Đăng ký, đăng nhập, quên mật khẩu, hồ sơ, hành khách thường đi
     ├── catalog/             # Tuyến, điểm đón/trả, xe, sơ đồ ghế, chuyến, tìm chuyến
-    ├── booking/             # Sơ đồ ghế, giữ ghế, đặt vé, tra cứu, hủy vé
+    ├── booking/             # Giữ ghế, đặt vé, vé PDF, tra cứu, hủy, đổi vé, đánh giá, quầy nhân viên
+    ├── coupons/             # Mã giảm giá
     ├── payment/             # Tạo thanh toán, callback, cổng giả lập (mock)
+    ├── mail/                # Mẫu email và gửi email (lưu vào bảng mail_logs)
+    ├── support/             # Yêu cầu hỗ trợ, khiếu nại
+    ├── chat/                # Chatbot, hạn mức AI mỗi ngày
+    ├── admin/               # Thống kê, người dùng, tri thức chatbot, lịch sử chat, hộp thư thử nghiệm
     ├── realtime/            # Socket.IO namespace /seats
-    └── chatbot-tools/       # API chỉ đọc cho chatbot: tra chuyến, tra vé, chính sách (TV3 gọi)
+    └── chatbot-tools/       # API chỉ đọc: tra chuyến, tra vé, chính sách
 ```
 
 ## Quy ước chung (cả nhóm phải theo)
@@ -67,6 +84,7 @@ backend/
 
 - Mọi API mặc định cần đăng nhập (header `Authorization: Bearer <token>`).
 - API công khai thêm `@Public()`; API chỉ cho admin thêm `@Roles(Role.ADMIN)`.
+- API mới thêm `@ApiOperation({ summary: '...' })` để Swagger có mô tả; ghi `[ADMIN]` hoặc `[ADMIN, STAFF]` nếu giới hạn vai trò.
 - API cho chatbot gửi header `x-tool-key`.
 
 **Database**
@@ -104,15 +122,21 @@ Mở Pull Request vào `develop`, điền mẫu PR, chờ CI xanh và 1 người
 5. `POST /api/bookings` – tạo đơn (8 phút để thanh toán)
 6. `POST /api/payments` `{ bookingCode }` → `paymentUrl` → chuyển khách sang trang thanh toán
 7. Cổng thanh toán gọi `GET /api/payments/callback` → ghế chuyển SOLD, đơn PAID
-8. `GET /api/bookings/me`, `POST /api/bookings/lookup`, `POST /api/bookings/:code/cancel`
+8. `GET /api/bookings/me`, `POST /api/bookings/lookup`, `POST /api/bookings/:code/cancel`, `GET /api/bookings/:code/pdf`
+9. Đổi vé: giữ ghế ở chuyến mới (bước 4) rồi gọi `POST /api/bookings/:code/change`
+
+Ghế có `femaleOnly = true` chỉ dành cho hành khách nữ: gửi `passengerGenders` khi tạo đơn.
 
 Khi `PAYMENT_PROVIDER=mock`, mở `paymentUrl` và thêm `&result=success` (hoặc `fail`) để giả lập thanh toán.
 
 ## Kiểm thử
 
 ```bash
+cd backend
 npm test
 ```
+
+Kiểm thử qua API từng chức năng: chạy server với `DISABLE_THROTTLE=true` trên database máy dev đã seed, rồi chạy file `scripts/test-*` tương ứng, ví dụ `node scripts/test-ghe-nu-doi-ve.mjs`. Đầu mỗi file có ghi cách chạy riêng.
 
 Kiểm thử đồng thời (server chạy với `DISABLE_THROTTLE=true`, đã seed):
 
@@ -122,8 +146,9 @@ npm run test:concurrency
 
 ## Việc còn để ngỏ (TODO)
 
-- Cổng thanh toán thật (VNPay/MoMo sandbox): viết class cài `PaymentProvider` trong `payment/providers/`.
-- Gửi email vé điện tử + mã QR sau khi thanh toán (`BookingService.confirmPaid`).
-- Hoàn tiền thật khi hủy vé; xử lý vé khi hủy chuyến.
-- Quên mật khẩu, refresh token; thống kê doanh thu; tìm kiếm không dấu.
+- Cổng thanh toán thật (VNPay sandbox): viết class cài `PaymentProvider` trong `payment/providers/`.
+- Đổi vé sang chuyến đắt hơn (chưa có bước trả thêm tiền).
+- Hoàn tiền: hệ thống ghi số tiền cần hoàn, việc chuyển tiền vẫn làm bằng tay.
+- Quản trị tuyến, xe, chuyến, đơn vé và nhật ký thao tác (F25–F28, F35); email báo khách khi hủy chuyến.
+- Refresh token; tìm kiếm không dấu.
 - Dọn đơn chờ thanh toán đã hết hạn (hiện chỉ hiển thị EXPIRED khi đọc).

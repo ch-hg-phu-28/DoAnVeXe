@@ -1,16 +1,16 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BookingChannel, BookingStatus, Prisma, Role, StopType, TripSeatStatus, TripStatus } from '@prisma/client';
+import { BookingChannel, BookingStatus, Gender, Prisma, Role, StopType, TripSeatStatus, TripStatus } from '@prisma/client';
 import { AuthUser } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode, notFound } from '../common/errors';
 import { generateTicketCode, maskPhone } from '../common/ticket-code';
 import { CouponsService } from '../coupons/coupons.module';
-import { bookingCancelledEmail } from '../mail/mail-templates';
+import { bookingCancelledEmail, ticketChangedEmail } from '../mail/mail-templates';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SeatsGateway } from '../realtime/seats.gateway';
-import { quoteCancel } from './cancel-policy';
-import { CounterBookingDto, CreateBookingDto, ListBookingsQuery, ReviewDto } from './dto/booking.dto';
+import { canChange, CHANGE_MIN_HOURS, quoteCancel } from './cancel-policy';
+import { ChangeTripDto, CounterBookingDto, CreateBookingDto, ListBookingsQuery, ReviewDto } from './dto/booking.dto';
 import { HoldService } from './hold.service';
 import { parseTicketCode, qrPng, renderTicketPdf, ticketEmailHtml, TicketView } from './ticket.util';
 
@@ -20,7 +20,7 @@ const BOOKING_INCLUDE = {
   trip: { include: { route: { include: { operator: true } }, bus: true } },
   pickupStop: true,
   dropoffStop: true,
-  items: { include: { tripSeat: { include: { seat: true } } } },
+  items: { include: { tripSeat: { include: { seat: true } } }, orderBy: { id: 'asc' } },
   coupon: { select: { code: true } },
   review: { select: { rating: true, comment: true } },
 } satisfies Prisma.BookingInclude;
@@ -87,7 +87,7 @@ export class BookingService {
         if (ts.status === TripSeatStatus.AVAILABLE && holders[i] !== null) {
           status = holders[i] === userId ? 'HELD_BY_ME' : 'HELD';
         }
-        return { seatId: ts.seatId, code: ts.seat.code, floor: ts.seat.floor, rowNo: ts.seat.rowNo, colNo: ts.seat.colNo, status };
+        return { seatId: ts.seatId, code: ts.seat.code, floor: ts.seat.floor, rowNo: ts.seat.rowNo, colNo: ts.seat.colNo, femaleOnly: ts.seat.femaleOnly, status };
       }),
     };
   }
@@ -160,24 +160,15 @@ export class BookingService {
       });
     }
 
-    const tripSeats = await this.prisma.tripSeat.findMany({ where: { tripId: dto.tripId, seatId: { in: dto.seatIds } } });
+    const tripSeats = await this.prisma.tripSeat.findMany({ where: { tripId: dto.tripId, seatId: { in: dto.seatIds } }, include: { seat: true } });
     if (tripSeats.length !== dto.seatIds.length || tripSeats.some((ts) => ts.status !== TripSeatStatus.AVAILABLE)) {
       throw new AppException(ErrorCode.SEAT_TAKEN, 'Có ghế đã được bán, vui lòng chọn lại', HttpStatus.CONFLICT);
     }
 
-    // Không cho tạo 2 đơn chờ thanh toán cho cùng một ghế (tránh trả tiền 2 lần).
-    const pending = await this.prisma.bookingItem.findFirst({
-      where: {
-        tripSeatId: { in: tripSeats.map((ts) => ts.id) },
-        booking: { status: BookingStatus.PENDING_PAYMENT, expiresAt: { gt: new Date() } },
-      },
-      include: { booking: { select: { code: true } } },
-    });
-    if (pending) {
-      throw new AppException(ErrorCode.CONFLICT, 'Ghế đang nằm trong một đơn chờ thanh toán', HttpStatus.CONFLICT, {
-        bookingCode: pending.booking.code,
-      });
-    }
+    const seatOrder = new Map(dto.seatIds.map((id, i) => [id, i]));
+    const genderOf = (seatId: number) => dto.passengerGenders?.[seatOrder.get(seatId) ?? -1] ?? null;
+    this.assertFemaleSeats(tripSeats.map((ts) => ({ seat: ts.seat, gender: genderOf(ts.seatId) })));
+    await this.assertNoPendingBooking(tripSeats.map((ts) => ts.id));
 
     const subtotal = trip.basePrice * tripSeats.length;
     const quote = dto.couponCode ? await this.coupons.quote(dto.couponCode, subtotal) : null;
@@ -185,7 +176,6 @@ export class BookingService {
     // Giữ ghế lâu hơn thời hạn thanh toán để tiền về rồi ghế vẫn còn (khó khăn #13).
     await this.holds.extend(dto.tripId, dto.seatIds, opts.actorId, this.paymentTtl + 120);
 
-    const seatOrder = new Map(dto.seatIds.map((id, i) => [id, i]));
     const expiresAt = new Date(Date.now() + this.paymentTtl * 1000);
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -216,6 +206,7 @@ export class BookingService {
                   tripSeatId: ts.id,
                   price: trip.basePrice,
                   passengerName: dto.passengerNames?.[seatOrder.get(ts.seatId) ?? -1] ?? null,
+                  gender: genderOf(ts.seatId),
                 })),
               },
             },
@@ -407,7 +398,7 @@ export class BookingService {
       await this.coupons.release(tx, booking);
       return tx.booking.update({
         where: { id: booking.id },
-        data: { status: BookingStatus.CANCELLED, cancelledAt: new Date(), refundAmount: quote.refund },
+        data: { status: BookingStatus.CANCELLED, cancelledAt: new Date(), refundAmount: (booking.refundAmount ?? 0) + quote.refund }, // cộng phần đã hoàn khi đổi vé (F19)
         include: BOOKING_INCLUDE,
       });
     });
@@ -421,6 +412,92 @@ export class BookingService {
     if (updated.contactEmail) this.mail.send({ to: updated.contactEmail, ...m }).catch((e) => this.logger.error(`Không gửi được email hủy vé ${updated.code}: ${e instanceof Error ? e.message : e}`));
     // TODO: gọi cổng thanh toán hoàn tiền quote.refund và cập nhật Payment → REFUNDED.
     return { ...this.view(updated), cancelFee: quote.fee, feePercent: quote.feePercent };
+  }
+
+  /**
+   * F19: đổi vé sang chuyến khác cùng tuyến. Quy tắc mẫu: vé đã thanh toán, chưa lên xe, trước giờ chạy ít nhất
+   * CHANGE_MIN_HOURS giờ, đúng số ghế và ghế mới do người đổi đang giữ. Chuyến mới rẻ hơn thì ghi phần chênh lệch
+   * được hoàn; đắt hơn thì chưa hỗ trợ (cần luồng trả thêm tiền). Mã vé, điểm đón/trả và hành khách giữ nguyên.
+   */
+  async changeTrip(code: string, user: AuthUser, dto: ChangeTripDto) {
+    const reject = (msg: string) => new AppException(ErrorCode.BOOKING_NOT_CHANGEABLE, msg, HttpStatus.CONFLICT);
+    const booking = await this.prisma.booking.findUnique({ where: { code }, include: BOOKING_INCLUDE });
+    if (!booking || !this.canManage(booking, user)) throw notFound('vé');
+    if (booking.status !== BookingStatus.PAID) throw reject('Chỉ đổi được vé đã thanh toán');
+    if (booking.items.some((i) => i.checkedInAt)) throw reject('Khách đã lên xe, vé không đổi được');
+    if (!canChange(booking.trip.departAt)) throw reject(`Chỉ đổi được vé trước giờ khởi hành ít nhất ${CHANGE_MIN_HOURS} giờ`);
+    if (dto.tripId === booking.tripId) throw reject('Hãy chọn một chuyến khác');
+    const trip = await this.assertBookableTrip(dto.tripId);
+    if (trip.routeId !== booking.trip.routeId) throw reject('Chỉ đổi sang chuyến cùng tuyến');
+    if (dto.seatIds.length !== booking.items.length) throw reject(`Vui lòng chọn đúng ${booking.items.length} ghế ở chuyến mới`);
+
+    const holders = await this.holds.holders(dto.tripId, dto.seatIds);
+    if (holders.some((h) => h !== user.id)) {
+      throw new AppException(ErrorCode.SEAT_NOT_HELD, 'Hết thời gian giữ ghế ở chuyến mới, vui lòng chọn lại', HttpStatus.CONFLICT);
+    }
+    const found = await this.prisma.tripSeat.findMany({ where: { tripId: dto.tripId, seatId: { in: dto.seatIds } }, include: { seat: true } });
+    if (found.length !== dto.seatIds.length) throw new AppException(ErrorCode.SEAT_NOT_FOUND, 'Ghế không thuộc chuyến này', HttpStatus.NOT_FOUND);
+    // Ghế dành cho nữ xếp cho hành khách nữ trước, các ghế còn lại theo thứ tự đã chọn
+    const picked = dto.seatIds.map((id) => found.find((ts) => ts.seatId === id)!);
+    const forFemale = picked.filter((ts) => ts.seat.femaleOnly);
+    const others = picked.filter((ts) => !ts.seat.femaleOnly);
+    const seats = booking.items
+      .map((item) => (item.gender === Gender.FEMALE ? forFemale.shift() : undefined))
+      .map((ts) => ts ?? others.shift() ?? forFemale.shift()!);
+    this.assertFemaleSeats(seats.map((ts, i) => ({ seat: ts.seat, gender: booking.items[i].gender })));
+    await this.assertNoPendingBooking(seats.map((ts) => ts.id));
+
+    const oldSubtotal = booking.items.reduce((sum, i) => sum + i.price, 0);
+    const newSubtotal = trip.basePrice * seats.length;
+    if (newSubtotal > oldSubtotal) throw reject('Chuyến mới đắt hơn vé cũ. Hiện chỉ đổi được sang chuyến cùng giá hoặc rẻ hơn.');
+    const discount = Math.min(booking.discountAmount, newSubtotal);
+    const total = newSubtotal - discount;
+    const refund = booking.totalAmount - total;
+
+    const oldSeatIds = booking.items.map((i) => i.tripSeat.seatId);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Khóa đơn rồi đọc lại: đổi hai lần hoặc vừa đổi vừa hủy cùng lúc thì chỉ một thao tác thành công
+      await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${booking.id} FOR UPDATE`;
+      const current = await tx.booking.findUniqueOrThrow({ where: { id: booking.id }, select: { status: true, tripId: true, items: { select: { checkedInAt: true } } } });
+      if (current.status !== BookingStatus.PAID || current.tripId !== booking.tripId || current.items.some((i) => i.checkedInAt)) {
+        throw reject('Vé vừa được thay đổi, vui lòng tải lại trang');
+      }
+      await tx.tripSeat.updateMany({ where: { bookingId: booking.id }, data: { status: TripSeatStatus.AVAILABLE, bookingId: null } });
+      const res = await tx.tripSeat.updateMany({
+        where: { id: { in: seats.map((ts) => ts.id) }, status: TripSeatStatus.AVAILABLE },
+        data: { status: TripSeatStatus.SOLD, bookingId: booking.id },
+      });
+      if (res.count !== seats.length) throw new AppException(ErrorCode.SEAT_TAKEN, 'Có ghế ở chuyến mới vừa được bán, vui lòng chọn lại', HttpStatus.CONFLICT);
+      for (const [i, item] of booking.items.entries()) {
+        await tx.bookingItem.update({ where: { id: item.id }, data: { tripSeatId: seats[i].id, price: trip.basePrice } });
+      }
+      return tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          tripId: dto.tripId,
+          changedFromTripId: booking.tripId,
+          discountAmount: discount,
+          totalAmount: total,
+          refundAmount: refund > 0 ? (booking.refundAmount ?? 0) + refund : booking.refundAmount,
+          reminderSentAt: null, // chuyến mới phải được nhắc lịch lại (F33)
+        },
+        include: BOOKING_INCLUDE,
+      });
+    });
+
+    await this.holds.forceRelease(dto.tripId, dto.seatIds);
+    this.gateway.emitSeats(dto.tripId, dto.seatIds, 'SOLD');
+    this.gateway.emitSeats(booking.tripId, oldSeatIds, 'AVAILABLE');
+    if (updated.contactEmail) {
+      const m = ticketChangedEmail(
+        { code: updated.code, contactName: updated.contactName, originCity: updated.trip.route.originCity, destinationCity: updated.trip.route.destinationCity, departAt: updated.trip.departAt },
+        booking.trip.departAt,
+        -refund,
+        updated.items.map((i) => i.tripSeat.seat.code),
+      );
+      this.mail.send({ to: updated.contactEmail, ...m }).catch((e) => this.logger.error(`Không gửi được email đổi vé ${updated.code}: ${e instanceof Error ? e.message : e}`));
+    }
+    return this.view(updated);
   }
 
   async adminList(q: ListBookingsQuery) {
@@ -541,6 +618,27 @@ export class BookingService {
     if (!ok) throw new AppException(ErrorCode.INVALID_STOP, 'Điểm đón hoặc điểm trả không hợp lệ cho tuyến này');
   }
 
+  /** F10: hành khách ngồi ghế dành cho nữ phải khai giới tính Nữ */
+  private assertFemaleSeats(list: { seat: { code: string; femaleOnly: boolean }; gender: Gender | null }[]) {
+    const wrong = list.filter((x) => x.seat.femaleOnly && x.gender !== Gender.FEMALE).map((x) => x.seat.code);
+    if (wrong.length) {
+      throw new AppException(ErrorCode.FEMALE_ONLY_SEAT, `Ghế ${wrong.join(', ')} dành cho nữ. Hãy chọn giới tính Nữ cho hành khách ngồi ghế này hoặc chọn ghế khác.`, HttpStatus.BAD_REQUEST, {
+        seatCodes: wrong,
+      });
+    }
+  }
+
+  /** Không cho một ghế nằm trong đơn chờ thanh toán khác (tránh trả tiền 2 lần) */
+  private async assertNoPendingBooking(tripSeatIds: number[]) {
+    const pending = await this.prisma.bookingItem.findFirst({
+      where: { tripSeatId: { in: tripSeatIds }, booking: { status: BookingStatus.PENDING_PAYMENT, expiresAt: { gt: new Date() } } },
+      include: { booking: { select: { code: true } } },
+    });
+    if (pending) {
+      throw new AppException(ErrorCode.CONFLICT, 'Ghế đang nằm trong một đơn chờ thanh toán', HttpStatus.CONFLICT, { bookingCode: pending.booking.code });
+    }
+  }
+
   private canManage(booking: { userId: number | null }, user: AuthUser) {
     return booking.userId === user.id || user.role === Role.ADMIN || user.role === Role.STAFF;
   }
@@ -564,6 +662,7 @@ export class BookingService {
       contactEmail: publicView ? undefined : b.contactEmail,
       trip: {
         id: b.trip.id,
+        routeId: b.trip.routeId,
         departAt: b.trip.departAt,
         arriveAt: b.trip.arriveAt,
         originCity: b.trip.route.originCity,
@@ -577,9 +676,12 @@ export class BookingService {
         seatId: i.tripSeat.seatId,
         code: i.tripSeat.seat.code,
         passengerName: i.passengerName,
+        gender: publicView ? undefined : i.gender,
         price: i.price,
         checkedInAt: i.checkedInAt,
       })),
+      // F19: đổi được sang chuyến khác (đã thanh toán, chưa lên xe, còn ít nhất 12 giờ)
+      canChange: !publicView && b.status === BookingStatus.PAID && b.items.every((i) => !i.checkedInAt) && canChange(b.trip.departAt),
       // F20: chủ vé đánh giá được khi vé đã thanh toán, chuyến đã đến nơi và chưa đánh giá
       canReview: !publicView && b.userId !== null && b.status === BookingStatus.PAID && b.trip.arriveAt <= now && !b.review,
       review: b.review ? { rating: b.review.rating, comment: b.review.comment } : null,

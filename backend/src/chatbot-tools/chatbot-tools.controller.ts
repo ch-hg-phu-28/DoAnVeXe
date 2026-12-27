@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Module, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { BookingModule } from '../booking/booking.module';
 import { BookingService } from '../booking/booking.service';
 import { LookupBookingDto } from '../booking/dto/booking.dto';
@@ -28,6 +28,7 @@ export class ChatbotToolsController {
   ) {}
 
   /** tim_chuyen: chuyến còn ghế theo điểm đi, điểm đến, ngày (và khung giờ) */
+  @ApiOperation({ summary: 'tim_chuyen: chuyến còn ghế theo điểm đi, điểm đến, ngày' })
   @Get('trips')
   async searchTrips(@Query() q: SearchTripsDto) {
     const trips = await this.catalog.searchTrips(q);
@@ -36,12 +37,14 @@ export class ChatbotToolsController {
 
   /** tra_ve: tình trạng vé theo mã vé + số điện thoại (thông tin đã che bớt) */
   @HttpCode(200)
+  @ApiOperation({ summary: 'tra_ve: tình trạng vé theo mã vé và số điện thoại (đã che bớt)' })
   @Post('tickets/lookup')
   lookup(@Body() dto: LookupBookingDto) {
     return this.booking.lookup(dto.code, dto.phone);
   }
 
   /** chinh_sach: tài liệu chính sách / FAQ do admin nhập */
+  @ApiOperation({ summary: 'chinh_sach: tài liệu chính sách, câu hỏi thường gặp' })
   @Get('policies')
   policies() {
     return this.prisma.kbDocument.findMany({ select: { id: true, title: true, content: true, updatedAt: true } });

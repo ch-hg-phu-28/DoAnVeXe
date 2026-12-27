@@ -1,4 +1,4 @@
-import { ClockCircleOutlined, EnvironmentOutlined, IdcardOutlined, SwapRightOutlined, TagOutlined, TeamOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, EnvironmentOutlined, IdcardOutlined, SwapRightOutlined, TagOutlined, TeamOutlined, WomanOutlined } from '@ant-design/icons';
 import { Alert, Form, Input, Result, Select, Spin, Tag } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -6,8 +6,8 @@ import { ApiError, api } from '../api';
 import { useAuth } from '../auth';
 import { BookingSteps } from '../components/BookingSteps';
 import { mmss, useCountdown } from '../components/useCountdown';
-import { addMinutes, fmtDate, fmtTime, mapsLink, money } from '../format';
-import type { Booking, PickedSeats, SavedPassenger, TripDetail } from '../types';
+import { GENDER, addMinutes, fmtDate, fmtTime, mapsLink, money } from '../format';
+import type { Booking, Gender, PickedSeats, SavedPassenger, TripDetail } from '../types';
 
 /** Ghế đã chọn: lấy từ trang trước (state) hoặc sessionStorage khi khách tải lại trang */
 function readDraft(state: unknown): PickedSeats | null {
@@ -24,7 +24,7 @@ interface FormValues {
   contactName: string;
   contactPhone: string;
   contactEmail: string;
-  passengers: { name?: string }[];
+  passengers: { name?: string; gender?: Gender }[];
 }
 
 /** F07 (theo bản phân công): nhập thông tin liên hệ, tên hành khách từng ghế, áp mã giảm giá (F12), tạo đơn */
@@ -100,7 +100,7 @@ export function Checkout() {
     const p = saved.find((x) => x.id === id);
     if (!p) return;
     const list = [...(form.getFieldValue('passengers') ?? [])];
-    list[i] = { name: p.fullName };
+    list[i] = { name: p.fullName, gender: p.gender ?? undefined };
     form.setFieldValue('passengers', list);
   };
 
@@ -120,6 +120,7 @@ export function Checkout() {
           contactPhone: v.contactPhone.trim(),
           contactEmail: v.contactEmail.trim(),
           passengerNames: draft.seatIds.map((_, i) => v.passengers?.[i]?.name?.trim() || v.contactName.trim()),
+          passengerGenders: draft.seatIds.map((_, i) => v.passengers?.[i]?.gender ?? null),
           couponCode: applied?.code,
         },
       });
@@ -166,13 +167,23 @@ export function Checkout() {
             {draft.seatCodes.map((code, i) => (
               <div className="pax" key={code}>
                 <div className="pax-head">
-                  <Tag color="green">Ghế {code}</Tag>
+                  <Tag color={draft.femaleOnly?.[i] ? 'magenta' : 'green'}>
+                    {draft.femaleOnly?.[i] && <WomanOutlined />} Ghế {code}
+                    {draft.femaleOnly?.[i] && ' · dành cho nữ'}
+                  </Tag>
                   {saved.length > 0 && (
                     <Select size="small" placeholder="Chọn hành khách thường đi" style={{ minWidth: 'min(210px, 100%)' }} onChange={(id: number) => fillSaved(i, id)} options={saved.map((p) => ({ value: p.id, label: p.fullName }))} />
                   )}
                 </div>
                 <Form.Item name={['passengers', i, 'name']} label="Họ tên" rules={[{ max: 100, message: 'Họ tên tối đa 100 ký tự' }]} extra={i > 0 ? 'Để trống thì dùng tên người liên hệ' : undefined}>
                   <Input id={`pax-name-${code}`} placeholder={`Họ tên người ngồi ghế ${code}`} />
+                </Form.Item>
+                <Form.Item
+                  name={['passengers', i, 'gender']}
+                  label={draft.femaleOnly?.[i] ? 'Giới tính (bắt buộc)' : 'Giới tính'}
+                  rules={draft.femaleOnly?.[i] ? [{ validator: (_, v) => (v === 'FEMALE' ? Promise.resolve() : Promise.reject(new Error('Ghế này chỉ dành cho hành khách nữ'))) }] : []}
+                >
+                  <Select id={`pax-gender-${code}`} allowClear placeholder="Chọn giới tính" options={Object.entries(GENDER).map(([value, label]) => ({ value, label }))} />
                 </Form.Item>
               </div>
             ))}

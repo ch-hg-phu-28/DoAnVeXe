@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpStatus, Inject, Ip, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser, Public } from '../common/decorators/auth.decorators';
 import { AppException, ErrorCode } from '../common/errors';
 import { CreatePaymentDto, MockPayQuery } from './dto/payment.dto';
@@ -17,6 +17,7 @@ export class PaymentController {
   ) {}
 
   /** Tạo giao dịch và lấy URL chuyển sang trang thanh toán */
+  @ApiOperation({ summary: 'F13: tạo giao dịch, trả về đường dẫn trang thanh toán' })
   @Post()
   create(@Body() dto: CreatePaymentDto, @CurrentUser() user: AuthUser, @Ip() ip: string) {
     return this.payments.create(dto.bookingCode, user.id, ip);
@@ -27,6 +28,7 @@ export class PaymentController {
    * Với VNPay thật: có thêm URL IPN (server-to-server) – xử lý giống hàm này.
    */
   @Public()
+  @ApiOperation({ summary: 'F13: cổng thanh toán gọi về báo kết quả' })
   @Get('callback')
   callback(@Query() query: Record<string, string>) {
     return this.payments.handleCallback(query);
@@ -37,6 +39,7 @@ export class PaymentController {
    * Ví dụ: GET /api/payments/mock/pay?txnRef=...&amount=...&result=success
    */
   @Public()
+  @ApiOperation({ summary: 'Giả lập khách trả tiền (chỉ khi PAYMENT_PROVIDER=mock)' })
   @Get('mock/pay')
   mockPay(@Query() q: MockPayQuery) {
     if (!(this.provider instanceof MockPaymentProvider)) {

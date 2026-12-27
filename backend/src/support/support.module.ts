@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpStatus, Injectable, Module, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role, SupportStatus, SupportType } from '@prisma/client';
 import { IsBoolean, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators';
@@ -115,17 +115,20 @@ export class SupportController {
 
   /** F34: gửi yêu cầu hỗ trợ / khiếu nại. Không đăng nhập thì phải để lại số điện thoại. */
   @Public()
+  @ApiOperation({ summary: 'F34: gửi yêu cầu hỗ trợ hoặc khiếu nại (chưa đăng nhập phải để lại số điện thoại)' })
   @Post('support')
   create(@Body() dto: CreateSupportDto, @CurrentUser() user?: AuthUser) {
     return this.support.create(dto, user);
   }
 
+  @ApiOperation({ summary: 'F34: yêu cầu hỗ trợ của tôi' })
   @Get('support/me')
   mine(@CurrentUser() user: AuthUser) {
     return this.support.mine(user.id);
   }
 
   @Roles(Role.ADMIN, Role.STAFF)
+  @ApiOperation({ summary: 'F34: danh sách yêu cầu hỗ trợ [ADMIN, STAFF]' })
   @Get('admin/support')
   list(@Query() q: ListSupportQuery) {
     return this.support.adminList(q.status);
@@ -133,12 +136,14 @@ export class SupportController {
 
   /** F22: đoạn chat với chatbot của yêu cầu chuyển nhân viên */
   @Roles(Role.ADMIN, Role.STAFF)
+  @ApiOperation({ summary: 'F22: đoạn chat với chatbot của yêu cầu chuyển nhân viên [ADMIN, STAFF]' })
   @Get('admin/support/:id/chat')
   chat(@Param('id', ParseIntPipe) id: number) {
     return this.support.chatOf(id);
   }
 
   @Roles(Role.ADMIN, Role.STAFF)
+  @ApiOperation({ summary: 'F34: trả lời yêu cầu hỗ trợ [ADMIN, STAFF]' })
   @Post('admin/support/:id/reply')
   reply(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser, @Body() dto: ReplySupportDto) {
     return this.support.reply(id, user, dto);

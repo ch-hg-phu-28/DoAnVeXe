@@ -1,4 +1,4 @@
-import { BarChartOutlined, CustomerServiceOutlined, GiftOutlined, TeamOutlined } from '@ant-design/icons';
+import { BarChartOutlined, BookOutlined, CustomerServiceOutlined, GiftOutlined, MessageOutlined, TeamOutlined } from '@ant-design/icons';
 import { Input, Result, Select, Switch, Table } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -7,7 +7,7 @@ import { useAuth } from '../auth';
 import { SHOW_DEMO_ACCOUNTS } from '../demo';
 import { message } from '../notify';
 import type { AdminUser, Role } from '../types';
-import { CouponsPanel, SupportPanel } from './AdminData';
+import { ChatsPanel, CouponsPanel, KbPanel, SupportPanel } from './AdminData';
 import { StatsPanel } from './AdminStats';
 
 export const errMsg = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
@@ -18,6 +18,8 @@ const SECTIONS: { key: string; label: string; icon: ReactNode; el: () => ReactNo
   { key: 'nguoi-dung', label: 'Người dùng', icon: <TeamOutlined />, el: () => <UsersPanel /> },
   { key: 'ma-giam-gia', label: 'Mã giảm giá', icon: <GiftOutlined />, el: () => <CouponsPanel /> },
   { key: 'ho-tro', label: 'Hỗ trợ khách', icon: <CustomerServiceOutlined />, el: () => <SupportPanel /> },
+  { key: 'tri-thuc', label: 'Tri thức chatbot', icon: <BookOutlined />, el: () => <KbPanel /> },
+  { key: 'lich-su-chat', label: 'Lịch sử chat', icon: <MessageOutlined />, el: () => <ChatsPanel /> },
 ];
 
 /** Trang quản trị: menu bên trái, nội dung bên phải (giao diện theo bản mẫu) */

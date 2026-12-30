@@ -138,6 +138,10 @@ npm test
 
 Kiểm thử qua API từng chức năng: chạy server với `DISABLE_THROTTLE=true` trên database máy dev đã seed, rồi chạy file `scripts/test-*` tương ứng, ví dụ `node scripts/test-ghe-nu-doi-ve.mjs`. Đầu mỗi file có ghi cách chạy riêng.
 
+Kiểm thử bảo mật và phân quyền: `node scripts/test-bao-mat.mjs` thử mọi API với 4 loại người dùng, token giả, dữ liệu của người khác, thanh toán giả mạo và thao tác cùng lúc. Thêm API mới thì khai quyền của API đó trong bảng `RULES` của file này.
+
+Khi chạy với `NODE_ENV=production`, server từ chối khởi động nếu còn dùng khóa mẫu hoặc cổng thanh toán giả lập; bản demo muốn giữ cổng giả lập thì đặt `ALLOW_MOCK_PAYMENT=true`.
+
 Kiểm thử đồng thời (server chạy với `DISABLE_THROTTLE=true`, đã seed):
 
 ```bash

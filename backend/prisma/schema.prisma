@@ -88,6 +88,8 @@ model User {
   role             Role             @default(CUSTOMER)
   /// F29: quản trị viên khóa tài khoản, tài khoản bị khóa không đăng nhập được
   isLocked         Boolean          @default(false) @map("is_locked")
+  /// Tăng 1 mỗi khi đổi hoặc đặt lại mật khẩu: mọi phiên đăng nhập trước đó hết hiệu lực
+  tokenVersion     Int              @default(0) @map("token_version")
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
   bookings         Booking[]

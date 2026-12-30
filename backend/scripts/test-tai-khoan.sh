@@ -21,6 +21,8 @@ chk "F03 mat khau moi qua ngan" "$(code -X POST $B/auth/change-password -H "$H" 
 chk "F03 doi mat khau dung" "$(code -X POST $B/auth/change-password -H "$H" -H "Authorization: Bearer $KT" -d '{"currentPassword":"Matkhau@123","newPassword":"MoiMoi@123"}')" 200
 chk "F03 mat khau cu khong con dang nhap duoc" "$(code -X POST $B/auth/login -H "$H" -d '{"email":"khach@example.com","password":"Matkhau@123"}')" 401
 chk "F03 mat khau moi dang nhap duoc" "$(code -X POST $B/auth/login -H "$H" -d '{"email":"khach@example.com","password":"MoiMoi@123"}')" 200
+chk "F03 doi mat khau xong phien cu het hieu luc" "$(code $B/auth/me -H "Authorization: Bearer $KT")" 401
+KT=$(login khach@example.com MoiMoi@123 | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["accessToken"])')
 # F29
 chk "F29 khach khong vao duoc trang quan tri" "$(code $B/admin/users -H "Authorization: Bearer $KT")" 403
 n=$(curl -s "$B/admin/users" -H "Authorization: Bearer $AT" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["data"]))')

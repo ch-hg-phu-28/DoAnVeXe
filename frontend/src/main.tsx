@@ -1,6 +1,6 @@
 import '@ant-design/v5-patch-for-react-19'; // Ant Design 5 chạy trên React 19
 import { App as AntApp, ConfigProvider, Result } from 'antd';
-import viVN from 'antd/locale/vi_VN';
+import viVN from 'antd/es/locale/vi_VN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
 import { StrictMode } from 'react';

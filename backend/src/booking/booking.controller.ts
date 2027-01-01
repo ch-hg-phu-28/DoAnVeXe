@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators';
 import { BookingService } from './booking.service';
-import { ChangeTripDto, CheckInDto, CounterBookingDto, CreateBookingDto, HoldSeatsDto, ListBookingsQuery, LookupBookingDto, ReviewDto, TripsOfDayQuery } from './dto/booking.dto';
+import { BlockSeatDto, CancelTripDto, ChangeTripDto, CheckInDto, CounterBookingDto, CreateBookingDto, HoldSeatsDto, ListBookingsQuery, LookupBookingDto, ReviewDto, TripsOfDayQuery } from './dto/booking.dto';
 
 @ApiTags('Sơ đồ ghế & giữ ghế')
 @ApiBearerAuth()
@@ -32,6 +32,21 @@ export class SeatsController {
   @Delete('holds')
   release(@Param('tripId', ParseIntPipe) tripId: number, @Body() dto: HoldSeatsDto, @CurrentUser() user: AuthUser) {
     return this.booking.releaseSeats(tripId, dto.seatIds, user.id);
+  }
+
+  @Roles(Role.ADMIN)
+  @HttpCode(200)
+  @ApiOperation({ summary: 'F26: khóa / mở ghế không bán trên một chuyến [ADMIN]' })
+  @Post('seats/:seatId/block')
+  block(@Param('tripId', ParseIntPipe) tripId: number, @Param('seatId', ParseIntPipe) seatId: number, @Body() dto: BlockSeatDto) {
+    return this.booking.blockSeat(tripId, seatId, dto.blocked);
+  }
+
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F27: hủy chuyến, ghi hoàn 100% và email báo khách [ADMIN]' })
+  @Patch('cancel')
+  cancelTrip(@Param('tripId', ParseIntPipe) tripId: number, @Body() dto: CancelTripDto) {
+    return this.booking.cancelTrip(tripId, dto.reason?.trim() || undefined);
   }
 }
 
@@ -65,10 +80,25 @@ export class BookingController {
   }
 
   @Roles(Role.ADMIN, Role.STAFF)
-  @ApiOperation({ summary: 'Danh sách đơn đặt vé [ADMIN, STAFF]' })
+  @ApiOperation({ summary: 'F28: danh sách đơn, tìm và lọc [ADMIN, STAFF]' })
   @Get()
   adminList(@Query() q: ListBookingsQuery) {
     return this.booking.adminList(q);
+  }
+
+  @Roles(Role.ADMIN, Role.STAFF)
+  @ApiOperation({ summary: 'F28: số đơn và tổng tiền theo trạng thái [ADMIN, STAFF]' })
+  @Get('summary')
+  adminSummary(@Query() q: ListBookingsQuery) {
+    return this.booking.adminSummary(q);
+  }
+
+  @Roles(Role.ADMIN)
+  @HttpCode(200)
+  @ApiOperation({ summary: 'F28: ghi nhận đã hoàn tiền cho đơn chờ hoàn [ADMIN]' })
+  @Post(':code/refunded')
+  refunded(@Param('code') code: string) {
+    return this.booking.markRefunded(code);
   }
 
   @ApiOperation({ summary: 'Chi tiết đơn đặt vé' })

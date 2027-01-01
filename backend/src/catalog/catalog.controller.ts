@@ -1,15 +1,21 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
-import { Public, Roles } from '../common/decorators/auth.decorators';
+import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators';
 import { CatalogService } from './catalog.service';
 import {
   CreateBusDto,
   CreateRouteDto,
   CreateSeatLayoutDto,
   CreateTripDto,
+  GenerateTripsDto,
+  ListRoutesQuery,
+  ScheduleDto,
   SearchTripsDto,
+  UpdateBusDto,
   UpdateRouteDto,
+  UpdateScheduleDto,
+  UpdateSeatDto,
 } from './dto/catalog.dto';
 
 @ApiTags('Tuyến đường')
@@ -19,10 +25,10 @@ export class RoutesController {
   constructor(private readonly catalog: CatalogService) {}
 
   @Public()
-  @ApiOperation({ summary: 'Danh sách tuyến' })
+  @ApiOperation({ summary: 'Danh sách tuyến; quản trị gửi ?all=1 để xem cả tuyến ngừng bán' })
   @Get()
-  list() {
-    return this.catalog.listRoutes();
+  list(@Query() q: ListRoutesQuery, @CurrentUser() user?: AuthUser) {
+    return this.catalog.listRoutes(q.all === '1' && user?.role === Role.ADMIN);
   }
 
   @Public()
@@ -33,14 +39,14 @@ export class RoutesController {
   }
 
   @Roles(Role.ADMIN)
-  @ApiOperation({ summary: 'Thêm tuyến [ADMIN]' })
+  @ApiOperation({ summary: 'F25: thêm tuyến [ADMIN]' })
   @Post()
   create(@Body() dto: CreateRouteDto) {
     return this.catalog.createRoute(dto);
   }
 
   @Roles(Role.ADMIN)
-  @ApiOperation({ summary: 'Sửa tuyến [ADMIN]' })
+  @ApiOperation({ summary: 'F25: sửa tuyến, điểm đón/trả, ngừng bán [ADMIN]' })
   @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRouteDto) {
     return this.catalog.updateRoute(id, dto);
@@ -87,6 +93,49 @@ export class FleetController {
   createBus(@Body() dto: CreateBusDto) {
     return this.catalog.createBus(dto);
   }
+
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F26: sửa xe [ADMIN]' })
+  @Patch('buses/:id')
+  updateBus(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateBusDto) {
+    return this.catalog.updateBus(id, dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F10, F26: đánh dấu ghế dành cho nữ trên sơ đồ [ADMIN]' })
+  @Patch('seats/:id')
+  updateSeat(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSeatDto) {
+    return this.catalog.updateSeat(id, dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F27: danh sách lịch chạy [ADMIN]' })
+  @Get('schedules')
+  listSchedules() {
+    return this.catalog.listSchedules();
+  }
+
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F27: thêm lịch chạy hằng ngày [ADMIN]' })
+  @Post('schedules')
+  createSchedule(@Body() dto: ScheduleDto) {
+    return this.catalog.createSchedule(dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @HttpCode(200)
+  @ApiOperation({ summary: 'F27: tạo chuyến hàng loạt từ lịch chạy [ADMIN]' })
+  @Post('schedules/generate')
+  generate(@Body() dto: GenerateTripsDto) {
+    return this.catalog.generateTrips(dto.days);
+  }
+
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'F27: bật/tắt lịch chạy, đổi giá [ADMIN]' })
+  @Patch('schedules/:id')
+  updateSchedule(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateScheduleDto) {
+    return this.catalog.updateSchedule(id, dto);
+  }
 }
 
 @ApiTags('Chuyến xe')
@@ -122,12 +171,5 @@ export class TripsController {
   @Post()
   create(@Body() dto: CreateTripDto) {
     return this.catalog.createTrip(dto);
-  }
-
-  @Roles(Role.ADMIN)
-  @ApiOperation({ summary: 'Hủy chuyến [ADMIN]' })
-  @Patch(':id/cancel')
-  cancel(@Param('id', ParseIntPipe) id: number) {
-    return this.catalog.cancelTrip(id);
   }
 }

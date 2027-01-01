@@ -26,6 +26,7 @@ async function main() {
     prisma.booking.deleteMany(),
     prisma.coupon.deleteMany(),
     prisma.trip.deleteMany(),
+    prisma.tripSchedule.deleteMany(),
     prisma.bus.deleteMany(),
     prisma.seat.deleteMany(),
     prisma.seatLayout.deleteMany(),
@@ -96,6 +97,12 @@ async function main() {
     },
   });
 
+  // F27: xe chưa xếp chuyến và một lịch chạy mẫu, vào Quản trị > Chuyến xe bấm "Tạo chuyến" để thử
+  const busSpare = await prisma.bus.create({
+    data: { operatorId: operator.id, plateNumber: '51B-000.03', busType: 'Giường nằm 36 chỗ', seatLayoutId: sleeper.id },
+  });
+  await prisma.tripSchedule.create({ data: { routeId: dalat.id, busId: busSpare.id, departTime: '20:00', durationMinutes: 420, basePrice: 300_000 } });
+
   // Chuyến cho 7 ngày tới
   const plans = [
     { route: dalat, bus: busSleeper, seats: sleeper.seats, hours: [7, 13, 22], price: 300_000, minutes: 420 },
@@ -151,7 +158,7 @@ async function main() {
     ],
   });
 
-  console.log(`Seed xong: 3 tài khoản, 2 tuyến, 2 xe, ${tripCount} chuyến, 3 mã giảm giá, 4 tài liệu chính sách.`);
+  console.log(`Seed xong: 3 tài khoản, 2 tuyến, 3 xe, 1 lịch chạy, ${tripCount} chuyến, 3 mã giảm giá, 4 tài liệu chính sách.`);
   console.log('Đăng nhập thử: admin@example.com / khach@example.com, mật khẩu = SEED_PASSWORD trong .env');
 }
 

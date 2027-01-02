@@ -100,6 +100,7 @@ model User {
   savedPassengers  SavedPassenger[]
   passwordResets   PasswordReset[]
   reviews          Review[]
+  auditLogs        AuditLog[]
 
   @@map("users")
 }
@@ -461,4 +462,19 @@ model Review {
 
   @@index([tripId])
   @@map("reviews")
+}
+
+/// F35: nhật ký cảnh báo 
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  method    String
+  path      String
+  status    Int
+  detail    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+  @@map("audit_logs")
 }

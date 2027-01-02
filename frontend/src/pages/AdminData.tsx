@@ -1,20 +1,182 @@
-import { Alert, Checkbox, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Skeleton, Switch, Table, Tag } from 'antd';
+import { Alert, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Switch, Table, Tag } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '../api';
-import { fmtDateTime, fmtDay } from '../format';
+import { api } from '../api';
+import { useAuth } from '../auth';
+import { TicketCard } from '../components/TicketCard';
+import { STATUS, fmtDateTime, fmtDay, money } from '../format';
 import { message } from '../notify';
+import type { Booking, BookingStatus, Role } from '../types';
+import { errMsg } from './Admin';
 import { SUPPORT_STATUS, SUPPORT_TYPE, type SupportItem } from './Support';
 
-const errMsg = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
+// ======================= Đơn / vé (F28) =======================
 
-/** F31: dòng trong danh sách mã giảm giá */
+export function BookingsPanel() {
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<BookingStatus | ''>('');
+  const [rows, setRows] = useState<Booking[] | null>(null);
+  const [open, setOpen] = useState<Booking | null>(null);
+  const [full, setFull] = useState(false);
+
+  const load = () => {
+    setRows(null);
+    const p = new URLSearchParams();
+    if (q.trim()) p.set('q', q.trim());
+    if (status) p.set('status', status);
+    api<Booking[]>(`/bookings?${p}`).then(setRows).catch(() => setRows([]));
+  };
+  useEffect(load, [status]);
+
+  const cancel = async (b: Booking) => {
+    try {
+      const r = await api<Booking>(`/bookings/${b.code}/cancel`, { method: 'POST', body: { fullRefund: full } });
+      message.success(`Đã hủy ${b.code}${r.refundAmount != null ? `, hoàn ${money(r.refundAmount)}` : ''}`);
+      setOpen(null);
+      load();
+    } catch (e) {
+      message.error(errMsg(e, 'Không hủy được'));
+    }
+  };
+
+  return (
+    <div>
+      <div className="toolbar">
+        <Input.Search id="bk-q" placeholder="Mã vé, số điện thoại hoặc tên" value={q} onChange={(e) => setQ(e.target.value)} onSearch={load} style={{ maxWidth: 340 }} enterButton="Tìm" />
+        <Select
+          id="bk-status"
+          value={status}
+          onChange={setStatus}
+          style={{ minWidth: 180 }}
+          options={[{ value: '', label: 'Mọi trạng thái' }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))]}
+        />
+      </div>
+      <Table
+        size="small"
+        rowKey="code"
+        loading={!rows}
+        dataSource={rows ?? []}
+        scroll={{ x: true }}
+        onRow={(b) => ({ onClick: () => setOpen(b), style: { cursor: 'pointer' } })}
+        columns={[
+          { title: 'Mã vé', dataIndex: 'code' },
+          { title: 'Khách', render: (_, b) => `${b.contactName} · ${b.contactPhone}` },
+          { title: 'Chuyến', render: (_, b) => `${fmtDateTime(b.trip.departAt)} · ${b.trip.originCity} → ${b.trip.destinationCity}` },
+          { title: 'Ghế', render: (_, b) => b.seats.map((s) => s.code).join(', ') },
+          { title: 'Tiền', dataIndex: 'totalAmount', render: money, align: 'right' },
+          { title: 'Kênh', dataIndex: 'channel', render: (v) => (v === 'COUNTER' ? 'Tại quầy' : 'Online') },
+          { title: 'Trạng thái', dataIndex: 'status', render: (v: BookingStatus) => <Tag color={STATUS[v].color}>{STATUS[v].label}</Tag> },
+        ]}
+      />
+      <Modal open={!!open} footer={null} onCancel={() => setOpen(null)} width={760} title={`Đơn ${open?.code ?? ''}`} destroyOnHidden>
+        {open && (
+          <TicketCard
+            b={open}
+            actions={
+              (open.status === 'PAID' || open.status === 'PENDING_PAYMENT') && (
+                <>
+                  <Checkbox checked={full} onChange={(e) => setFull(e.target.checked)}>
+                    Hoàn 100% (lỗi từ nhà xe)
+                  </Checkbox>
+                  <Popconfirm title={`Hủy vé ${open.code}?`} description={full ? 'Hoàn toàn bộ tiền cho khách.' : 'Hoàn theo chính sách hủy.'} okText="Hủy vé" cancelText="Không" onConfirm={() => cancel(open)}>
+                    <button className="btn-outline danger">Hủy vé cho khách</button>
+                  </Popconfirm>
+                </>
+              )
+            }
+          />
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+// ======================= Người dùng (F29) =======================
+
+interface AdminUser {
+  id: number;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: Role;
+  isLocked: boolean;
+  createdAt: string;
+  _count: { bookings: number };
+}
+
+export function UsersPanel() {
+  const { user: me } = useAuth();
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<AdminUser[] | null>(null);
+  const load = () => api<AdminUser[]>(`/admin/users?q=${encodeURIComponent(q)}`).then(setRows).catch(() => setRows([]));
+  useEffect(() => {
+    load();
+  }, []);
+  const update = async (u: AdminUser, body: { role?: Role; isLocked?: boolean }) => {
+    try {
+      await api(`/admin/users/${u.id}`, { method: 'PATCH', body });
+      message.success('Đã cập nhật');
+      load();
+    } catch (e) {
+      message.error(errMsg(e, 'Không cập nhật được'));
+    }
+  };
+  return (
+    <div>
+      <div className="toolbar">
+        <Input.Search id="u-q" placeholder="Tên, email hoặc số điện thoại" value={q} onChange={(e) => setQ(e.target.value)} onSearch={load} style={{ maxWidth: 340 }} enterButton="Tìm" />
+      </div>
+      <Table
+        size="small"
+        rowKey="id"
+        loading={!rows}
+        dataSource={rows ?? []}
+        scroll={{ x: true }}
+        columns={[
+          { title: 'Họ tên', dataIndex: 'fullName' },
+          { title: 'Email', dataIndex: 'email' },
+          { title: 'SĐT', dataIndex: 'phone' },
+          { title: 'Số đơn', render: (_, u) => u._count.bookings, align: 'right' },
+          {
+            title: 'Vai trò',
+            dataIndex: 'role',
+            render: (v: Role, u) => (
+              <Select
+                size="small"
+                value={v}
+                disabled={u.id === me?.id}
+                onChange={(role) => update(u, { role })}
+                style={{ width: 130 }}
+                aria-label={`Vai trò của ${u.fullName}`}
+                options={[
+                  { value: 'CUSTOMER', label: 'Khách hàng' },
+                  { value: 'STAFF', label: 'Nhân viên' },
+                  { value: 'ADMIN', label: 'Quản trị' },
+                ]}
+              />
+            ),
+          },
+          {
+            title: 'Khóa',
+            dataIndex: 'isLocked',
+            render: (v: boolean, u) => <Switch size="small" checked={v} disabled={u.id === me?.id} onChange={(isLocked) => update(u, { isLocked })} aria-label={`Khóa tài khoản ${u.fullName}`} />,
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
+// ======================= Mã giảm giá (F31) =======================
+
 interface Coupon {
   id: number;
   code: string;
   description: string | null;
-  /** Điều kiện do backend ghi, ví dụ "Giảm 10%, tối đa 50.000đ" */
-  rule: string;
+  percent: number | null;
+  amount: number | null;
+  maxDiscount: number | null;
+  minOrder: number;
   usageLimit: number | null;
   usedCount: number;
   validFrom: string;
@@ -22,17 +184,12 @@ interface Coupon {
   isActive: boolean;
 }
 
-/** F31: danh sách mã giảm giá, tạo mã, bật/tạm ngừng */
 export function CouponsPanel() {
-  const [rows, setRows] = useState<Coupon[] | null>(null);
+  const [rows, setRows] = useState<Coupon[]>([]);
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<'percent' | 'amount'>('percent');
-  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
-  const load = () => api<Coupon[]>('/admin/coupons').then(setRows).catch((e) => {
-    setRows([]);
-    message.error(errMsg(e, 'Không tải được danh sách mã'));
-  });
+  const load = () => api<Coupon[]>('/admin/coupons').then(setRows).catch(() => undefined);
   useEffect(() => {
     load();
   }, []);
@@ -47,7 +204,6 @@ export function CouponsPanel() {
   };
 
   const add = async (v: { code: string; description?: string; value: number; maxDiscount?: number; minOrder?: number; usageLimit?: number; range: [Dayjs, Dayjs] }) => {
-    setSaving(true);
     try {
       await api('/admin/coupons', {
         method: 'POST',
@@ -65,13 +221,10 @@ export function CouponsPanel() {
       });
       setAdding(false);
       form.resetFields();
-      setKind('percent');
       load();
       message.success('Đã tạo mã giảm giá');
     } catch (e) {
       message.error(errMsg(e, 'Không tạo được mã'));
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -86,39 +239,35 @@ export function CouponsPanel() {
       <Table
         size="small"
         rowKey="id"
-        loading={!rows}
-        dataSource={rows ?? []}
+        dataSource={rows}
         pagination={false}
         scroll={{ x: true }}
         columns={[
           { title: 'Mã', dataIndex: 'code', render: (v) => <b>{v}</b> },
-          { title: 'Điều kiện', dataIndex: 'rule' },
-          { title: 'Mô tả', dataIndex: 'description', render: (v: string | null) => v ?? '' },
+          { title: 'Giảm', render: (_, c) => (c.percent ? `${c.percent}%${c.maxDiscount ? ` (tối đa ${money(c.maxDiscount)})` : ''}` : money(c.amount ?? 0)) },
+          { title: 'Đơn tối thiểu', dataIndex: 'minOrder', render: money, align: 'right' },
           { title: 'Đã dùng', render: (_, c) => `${c.usedCount}${c.usageLimit ? `/${c.usageLimit}` : ''}`, align: 'right' },
           { title: 'Hiệu lực', render: (_, c) => `${fmtDay(c.validFrom)} – ${fmtDay(c.validTo)}` },
           { title: 'Tình trạng', render: (_, c) => (c.validTo < now ? <Tag>Hết hạn</Tag> : c.validFrom > now ? <Tag color="blue">Chưa tới ngày</Tag> : <Tag color="green">Trong hạn</Tag>) },
           { title: 'Bật', dataIndex: 'isActive', render: (v, c) => <Switch size="small" checked={v} onChange={(x) => toggle(c, x)} aria-label={`Bật tắt mã ${c.code}`} /> },
         ]}
       />
-      <Modal open={adding} title="Tạo mã giảm giá" onCancel={() => setAdding(false)} onOk={() => form.submit()} confirmLoading={saving} okText="Tạo" cancelText="Hủy" forceRender>
+      <Modal open={adding} title="Tạo mã giảm giá" onCancel={() => setAdding(false)} onOk={() => form.submit()} okText="Tạo" cancelText="Hủy" forceRender>
         <Form form={form} layout="vertical" onFinish={add} requiredMark={false} initialValues={{ range: [dayjs(), dayjs().add(30, 'day')], minOrder: 0 }}>
           <Form.Item name="code" label="Mã (chữ in hoa, số)" rules={[{ required: true, pattern: /^[A-Za-z0-9]{3,20}$/, message: '3–20 ký tự chữ hoặc số' }]}>
             <Input id="cp-code" />
           </Form.Item>
           <Form.Item name="description" label="Mô tả">
-            <Input id="cp-desc" maxLength={200} />
+            <Input id="cp-desc" />
           </Form.Item>
-          <Segmented value={kind} onChange={(v) => {
-            setKind(v as typeof kind);
-            form.setFieldValue('value', undefined); // 10% khác 10đ: đổi kiểu giảm thì nhập lại
-          }} options={[{ value: 'percent', label: 'Giảm theo %' }, { value: 'amount', label: 'Giảm số tiền' }]} style={{ marginBottom: 12 }} />
+          <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'percent', label: 'Giảm theo %' }, { value: 'amount', label: 'Giảm số tiền' }]} style={{ marginBottom: 12 }} />
           <div className="two-col">
             <Form.Item name="value" label={kind === 'percent' ? 'Phần trăm giảm' : 'Số tiền giảm (đ)'} rules={[{ required: true, message: 'Nhập mức giảm' }]}>
-              <InputNumber id="cp-value" precision={0} min={kind === 'percent' ? 1 : 1000} max={kind === 'percent' ? 100 : undefined} style={{ width: '100%' }} />
+              <InputNumber id="cp-value" min={kind === 'percent' ? 1 : 1000} max={kind === 'percent' ? 100 : undefined} style={{ width: '100%' }} />
             </Form.Item>
             {kind === 'percent' && (
               <Form.Item name="maxDiscount" label="Giảm tối đa (đ)">
-                <InputNumber id="cp-max" min={1000} step={10000} style={{ width: '100%' }} />
+                <InputNumber id="cp-max" min={0} step={10000} style={{ width: '100%' }} />
               </Form.Item>
             )}
             <Form.Item name="minOrder" label="Đơn tối thiểu (đ)">
@@ -137,93 +286,8 @@ export function CouponsPanel() {
   );
 }
 
-/** F34: danh sách yêu cầu hỗ trợ / khiếu nại, trả lời khách */
-export function SupportPanel() {
-  const [status, setStatus] = useState<'' | SupportItem['status']>('OPEN');
-  const [rows, setRows] = useState<SupportItem[] | null>(null);
-  const [replying, setReplying] = useState<SupportItem | null>(null);
-  const [text, setText] = useState('');
-  const [close, setClose] = useState(false);
-  const [sending, setSending] = useState(false);
-  const load = () => {
-    setRows(null);
-    api<SupportItem[]>(`/admin/support${status ? `?status=${status}` : ''}`).then(setRows).catch((e) => {
-      setRows([]);
-      message.error(errMsg(e, 'Không tải được yêu cầu hỗ trợ'));
-    });
-  };
-  useEffect(load, [status]);
+// ======================= Tri thức chatbot & lịch sử chat (F32) =======================
 
-  const send = async () => {
-    if (!replying) return;
-    setSending(true);
-    try {
-      await api(`/admin/support/${replying.id}/reply`, { method: 'POST', body: { reply: text, close } });
-      setReplying(null);
-      setText('');
-      load();
-      message.success(replying.user ? 'Đã lưu câu trả lời, hệ thống sẽ gửi email cho khách.' : `Đã lưu câu trả lời. Hãy gọi khách theo số ${replying.contactPhone ?? ''}.`);
-    } catch (e) {
-      message.error(errMsg(e, 'Không gửi được'));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <div>
-      <div className="toolbar">
-        <Segmented
-          value={status}
-          onChange={(v) => setStatus(v as typeof status)}
-          options={[
-            { value: 'OPEN', label: 'Chờ xử lý' },
-            { value: 'ANSWERED', label: 'Đã trả lời' },
-            { value: 'CLOSED', label: 'Đã đóng' },
-            { value: '', label: 'Tất cả' },
-          ]}
-        />
-      </div>
-      <Table
-        size="small"
-        rowKey="id"
-        loading={!rows}
-        dataSource={rows ?? []}
-        scroll={{ x: true }}
-        columns={[
-          { title: 'Thời gian', dataIndex: 'createdAt', render: fmtDateTime },
-          { title: 'Loại', dataIndex: 'type', render: (v: SupportItem['type']) => <Tag color={v === 'COMPLAINT' ? 'volcano' : v === 'HANDOFF' ? 'purple' : undefined}>{SUPPORT_TYPE[v]}</Tag> },
-          { title: 'Khách', render: (_, s) => s.user?.fullName ?? s.contactPhone ?? 'Khách' },
-          { title: 'Tiêu đề', dataIndex: 'subject' },
-          { title: 'Nội dung', dataIndex: 'message', ellipsis: true },
-          { title: 'Vé', dataIndex: 'bookingCode' },
-          { title: 'Trạng thái', dataIndex: 'status', render: (v: SupportItem['status']) => <Tag color={SUPPORT_STATUS[v].color}>{SUPPORT_STATUS[v].label}</Tag> },
-          {
-            title: '',
-            render: (_, s) => (
-              <button className="btn-ghost" onClick={() => { setReplying(s); setText(s.reply ?? ''); setClose(s.status === 'CLOSED'); }}>
-                {s.reply ? 'Xem / sửa' : 'Trả lời'}
-              </button>
-            ),
-          },
-        ]}
-      />
-      <Modal open={!!replying} title={`Trả lời: ${replying?.subject ?? ''}`} onCancel={() => setReplying(null)} onOk={send} okText="Gửi trả lời" cancelText="Hủy" okButtonProps={{ disabled: text.trim().length < 2 }} confirmLoading={sending}>
-        {replying && (
-          <>
-            <Alert type="info" message={replying.message} description={replying.user ? `Câu trả lời sẽ được gửi tới ${replying.user.email}` : `Khách không có tài khoản, hãy gọi số ${replying.contactPhone ?? ''}`} style={{ marginBottom: 12 }} />
-            <Input.TextArea id="sup-reply" rows={4} value={text} onChange={(e) => setText(e.target.value)} maxLength={3000} placeholder={replying.user ? 'Nội dung trả lời gửi cho khách' : 'Ghi lại nội dung đã trả lời khách'} />
-            <Checkbox checked={close} onChange={(e) => setClose(e.target.checked)} style={{ marginTop: 8 }}>
-              Đóng yêu cầu sau khi trả lời
-            </Checkbox>
-          </>
-        )}
-      </Modal>
-    </div>
-  );
-}
-
-/** F32: tài liệu chatbot dùng để trả lời chính sách */
 interface KbDoc {
   id: number;
   title: string;
@@ -231,15 +295,11 @@ interface KbDoc {
   updatedAt: string;
 }
 
-/** F32: thêm, sửa, xóa tri thức chatbot */
 export function KbPanel() {
-  const [rows, setRows] = useState<KbDoc[] | null>(null);
+  const [rows, setRows] = useState<KbDoc[]>([]);
   const [editing, setEditing] = useState<Partial<KbDoc> | null>(null);
   const [form] = Form.useForm();
-  const load = () => api<KbDoc[]>('/admin/kb').then(setRows).catch((e) => {
-    setRows([]);
-    message.error(errMsg(e, 'Không tải được tài liệu'));
-  });
+  const load = () => api<KbDoc[]>('/admin/kb').then(setRows).catch(() => undefined);
   useEffect(() => {
     load();
   }, []);
@@ -276,9 +336,7 @@ export function KbPanel() {
           Thêm tài liệu
         </button>
       </div>
-      {!rows && <Skeleton active />}
-      {rows?.length === 0 && <Empty description="Chưa có tài liệu nào" />}
-      {rows?.map((d) => (
+      {rows.map((d) => (
         <section key={d.id} className="card kb-item">
           <div className="page-head">
             <h3>{d.title}</h3>
@@ -297,10 +355,10 @@ export function KbPanel() {
       ))}
       <Modal open={!!editing} title={editing?.id ? 'Sửa tài liệu' : 'Thêm tài liệu'} onCancel={() => setEditing(null)} onOk={() => form.submit()} okText="Lưu" cancelText="Hủy" width={640} forceRender>
         <Form form={form} layout="vertical" onFinish={save} requiredMark={false}>
-          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, whitespace: true, min: 2, max: 200, message: 'Tiêu đề từ 2 đến 200 ký tự' }]}>
+          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, min: 2 }]}>
             <Input id="kb-title" />
           </Form.Item>
-          <Form.Item name="content" label="Nội dung" rules={[{ required: true, whitespace: true, min: 2, max: 10000, message: 'Nội dung từ 2 đến 10.000 ký tự' }]}>
+          <Form.Item name="content" label="Nội dung" rules={[{ required: true, min: 2 }]}>
             <Input.TextArea id="kb-content" rows={6} />
           </Form.Item>
         </Form>
@@ -317,21 +375,16 @@ interface ChatSession {
   messages: { id: number; role: string; content: string; createdAt: string }[];
 }
 
-/** F32: 100 cuộc trò chuyện với chatbot gần nhất, bấm dấu + để xem nội dung */
 export function ChatsPanel() {
-  const [rows, setRows] = useState<ChatSession[] | null>(null);
+  const [rows, setRows] = useState<ChatSession[]>([]);
   useEffect(() => {
-    api<ChatSession[]>('/admin/chats').then(setRows).catch((e) => {
-      setRows([]);
-      message.error(errMsg(e, 'Không tải được lịch sử chat'));
-    });
+    api<ChatSession[]>('/admin/chats').then(setRows).catch(() => undefined);
   }, []);
   return (
     <Table
       size="small"
       rowKey="id"
-      loading={!rows}
-      dataSource={rows ?? []}
+      dataSource={rows}
       scroll={{ x: true }}
       expandable={{
         expandedRowRender: (s) => (
@@ -351,5 +404,160 @@ export function ChatsPanel() {
         { title: 'Câu hỏi đầu', render: (_, s) => s.messages.find((m) => m.role === 'user')?.content ?? '' },
       ]}
     />
+  );
+}
+
+// ======================= Hỗ trợ khách (F34) =======================
+
+export function SupportPanel() {
+  const [status, setStatus] = useState<'' | SupportItem['status']>('OPEN');
+  const [rows, setRows] = useState<SupportItem[] | null>(null);
+  const [replying, setReplying] = useState<SupportItem | null>(null);
+  const [text, setText] = useState('');
+  const [close, setClose] = useState(false);
+  const load = () => {
+    setRows(null);
+    api<SupportItem[]>(`/admin/support${status ? `?status=${status}` : ''}`).then(setRows).catch(() => setRows([]));
+  };
+  useEffect(load, [status]);
+
+  const send = async () => {
+    if (!replying) return;
+    try {
+      await api(`/admin/support/${replying.id}/reply`, { method: 'POST', body: { reply: text, close } });
+      setReplying(null);
+      setText('');
+      load();
+      message.success('Đã trả lời, khách nhận email.');
+    } catch (e) {
+      message.error(errMsg(e, 'Không gửi được'));
+    }
+  };
+
+  return (
+    <div>
+      <div className="toolbar">
+        <Segmented
+          value={status}
+          onChange={(v) => setStatus(v as typeof status)}
+          options={[
+            { value: 'OPEN', label: 'Chờ xử lý' },
+            { value: 'ANSWERED', label: 'Đã trả lời' },
+            { value: 'CLOSED', label: 'Đã đóng' },
+            { value: '', label: 'Tất cả' },
+          ]}
+        />
+      </div>
+      <Table
+        size="small"
+        rowKey="id"
+        loading={!rows}
+        dataSource={rows ?? []}
+        scroll={{ x: true }}
+        columns={[
+          { title: 'Thời gian', dataIndex: 'createdAt', render: fmtDateTime },
+          { title: 'Loại', dataIndex: 'type', render: (v: SupportItem['type']) => <Tag color={v === 'COMPLAINT' ? 'volcano' : v === 'HANDOFF' ? 'purple' : undefined}>{SUPPORT_TYPE[v]}</Tag> },
+          { title: 'Khách', render: (_, s) => s.user?.fullName ?? s.contactPhone ?? 'Khách' },
+          { title: 'Tiêu đề', dataIndex: 'subject' },
+          { title: 'Nội dung', dataIndex: 'message', ellipsis: true },
+          { title: 'Vé', dataIndex: 'bookingCode' },
+          { title: 'Trạng thái', dataIndex: 'status', render: (v: SupportItem['status']) => <Tag color={SUPPORT_STATUS[v].color}>{SUPPORT_STATUS[v].label}</Tag> },
+          {
+            title: '',
+            render: (_, s) => (
+              <button className="btn-ghost" onClick={() => { setReplying(s); setText(s.reply ?? ''); }}>
+                {s.reply ? 'Xem / sửa' : 'Trả lời'}
+              </button>
+            ),
+          },
+        ]}
+      />
+      <Modal open={!!replying} title={`Trả lời: ${replying?.subject ?? ''}`} onCancel={() => setReplying(null)} onOk={send} okText="Gửi trả lời" cancelText="Hủy" okButtonProps={{ disabled: text.trim().length < 2 }}>
+        {replying && (
+          <>
+            <Alert type="info" message={replying.message} description={replying.chatSessionId ? 'Yêu cầu từ chatbot – xem đoạn chat ở mục Lịch sử chat.' : undefined} style={{ marginBottom: 12 }} />
+            <Input.TextArea id="sup-reply" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Nội dung trả lời gửi cho khách" />
+            <Checkbox checked={close} onChange={(e) => setClose(e.target.checked)} style={{ marginTop: 8 }}>
+              Đóng yêu cầu sau khi trả lời
+            </Checkbox>
+          </>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+// ======================= Nhật ký & hộp thư (F35) =======================
+
+interface Audit {
+  id: number;
+  method: string;
+  path: string;
+  status: number;
+  detail: unknown;
+  createdAt: string;
+  user: { fullName: string; role: Role } | null;
+}
+
+export function AuditPanel() {
+  const [rows, setRows] = useState<Audit[]>([]);
+  useEffect(() => {
+    api<Audit[]>('/admin/audit-logs').then(setRows).catch(() => undefined);
+  }, []);
+  return (
+    <>
+      <p className="hint">Mọi thao tác thay đổi dữ liệu của nhân viên và quản trị viên được ghi lại (mật khẩu, token đã được che).</p>
+      <Table
+        size="small"
+        rowKey="id"
+        dataSource={rows}
+        scroll={{ x: true }}
+        columns={[
+          { title: 'Thời gian', dataIndex: 'createdAt', render: fmtDateTime, width: 150 },
+          { title: 'Người làm', render: (_, a) => (a.user ? `${a.user.fullName} (${a.user.role === 'ADMIN' ? 'QT' : 'NV'})` : '—') },
+          { title: 'Thao tác', render: (_, a) => <code>{a.method} {a.path.replace(/^\/api/, '')}</code> },
+          { title: 'Kết quả', dataIndex: 'status', render: (v: number) => <Tag color={v < 400 ? 'green' : 'red'}>{v}</Tag> },
+          { title: 'Chi tiết', dataIndex: 'detail', render: (v) => (v ? <code className="detail">{JSON.stringify(v)}</code> : '') },
+        ]}
+      />
+    </>
+  );
+}
+
+interface Mail {
+  id: number;
+  to: string;
+  subject: string;
+  html: string;
+  via: string;
+  createdAt: string;
+}
+
+export function MailsPanel() {
+  const [rows, setRows] = useState<Mail[]>([]);
+  const [open, setOpen] = useState<Mail | null>(null);
+  useEffect(() => {
+    api<Mail[]>('/admin/mails').then(setRows).catch(() => undefined);
+  }, []);
+  return (
+    <>
+      <p className="hint">Bản xem trước chưa có máy chủ mail (SMTP) nên email được lưu ở đây. Khi điền SMTP vào .env, email gửi thật và vẫn được ghi lại.</p>
+      <Table
+        size="small"
+        rowKey="id"
+        dataSource={rows}
+        scroll={{ x: true }}
+        onRow={(m) => ({ onClick: () => setOpen(m), style: { cursor: 'pointer' } })}
+        columns={[
+          { title: 'Thời gian', dataIndex: 'createdAt', render: fmtDateTime, width: 150 },
+          { title: 'Người nhận', dataIndex: 'to' },
+          { title: 'Tiêu đề', dataIndex: 'subject' },
+          { title: 'Cách gửi', dataIndex: 'via', render: (v) => <Tag>{v === 'OUTBOX' ? 'Hộp thư thử' : v}</Tag> },
+        ]}
+      />
+      <Modal open={!!open} footer={null} onCancel={() => setOpen(null)} width={640} title={open?.subject}>
+        {open && <iframe title="Nội dung email" className="mail-frame" srcDoc={open.html} sandbox="" />}
+      </Modal>
+    </>
   );
 }

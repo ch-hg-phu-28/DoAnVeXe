@@ -153,6 +153,6 @@ npm run test:concurrency
 - Cổng thanh toán thật (VNPay sandbox): viết class cài `PaymentProvider` trong `payment/providers/`.
 - Đổi vé sang chuyến đắt hơn (chưa có bước trả thêm tiền).
 - Hoàn tiền: hệ thống ghi số tiền cần hoàn, việc chuyển tiền vẫn làm bằng tay.
-- Quản trị tuyến, xe, chuyến, đơn vé và nhật ký thao tác (F25–F28, F35); email báo khách khi hủy chuyến.
+- Nhật ký thao tác (F35).
 - Refresh token; tìm kiếm không dấu.
 - Dọn đơn chờ thanh toán đã hết hạn (hiện chỉ hiển thị EXPIRED khi đọc).

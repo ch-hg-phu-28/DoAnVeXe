@@ -1,4 +1,4 @@
-import { BarChartOutlined, BookOutlined, CustomerServiceOutlined, GiftOutlined, MessageOutlined, TeamOutlined } from '@ant-design/icons';
+import { BarChartOutlined, BookOutlined, CalendarOutlined, CarOutlined, CustomerServiceOutlined, EnvironmentOutlined, GiftOutlined, MessageOutlined, TagsOutlined, TeamOutlined } from '@ant-design/icons';
 import { Input, Result, Select, Switch, Table } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -7,14 +7,20 @@ import { useAuth } from '../auth';
 import { SHOW_DEMO_ACCOUNTS } from '../demo';
 import { message } from '../notify';
 import type { AdminUser, Role } from '../types';
+import { BookingsPanel } from './AdminBookings';
+import { BusesPanel, RoutesPanel, TripsPanel } from './AdminCatalog';
 import { ChatsPanel, CouponsPanel, KbPanel, SupportPanel } from './AdminData';
 import { StatsPanel } from './AdminStats';
 
 export const errMsg = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
 
-// Các mục quản trị. Mục khác (thống kê, chuyến, tuyến, xe, đơn vé…) thêm vào đây theo ngày trong bản phân công.
+// Các mục quản trị. Mục mới thêm vào đây.
 const SECTIONS: { key: string; label: string; icon: ReactNode; el: () => ReactNode }[] = [
   { key: 'thong-ke', label: 'Thống kê', icon: <BarChartOutlined />, el: () => <StatsPanel /> },
+  { key: 'chuyen', label: 'Chuyến xe', icon: <CalendarOutlined />, el: () => <TripsPanel /> },
+  { key: 've', label: 'Đơn / vé', icon: <TagsOutlined />, el: () => <BookingsPanel /> },
+  { key: 'tuyen', label: 'Tuyến xe', icon: <EnvironmentOutlined />, el: () => <RoutesPanel /> },
+  { key: 'xe', label: 'Xe và sơ đồ ghế', icon: <CarOutlined />, el: () => <BusesPanel /> },
   { key: 'nguoi-dung', label: 'Người dùng', icon: <TeamOutlined />, el: () => <UsersPanel /> },
   { key: 'ma-giam-gia', label: 'Mã giảm giá', icon: <GiftOutlined />, el: () => <CouponsPanel /> },
   { key: 'ho-tro', label: 'Hỗ trợ khách', icon: <CustomerServiceOutlined />, el: () => <SupportPanel /> },

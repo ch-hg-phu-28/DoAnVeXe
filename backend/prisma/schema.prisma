@@ -145,17 +145,18 @@ model Operator {
 }
 
 model Route {
-  id              Int      @id @default(autoincrement())
-  operatorId      Int      @map("operator_id")
-  originCity      String   @map("origin_city")
-  destinationCity String   @map("destination_city")
-  distanceKm      Int?     @map("distance_km")
-  durationMinutes Int?     @map("duration_minutes")
-  isActive        Boolean  @default(true) @map("is_active")
-  createdAt       DateTime @default(now()) @map("created_at")
-  operator        Operator @relation(fields: [operatorId], references: [id])
+  id              Int            @id @default(autoincrement())
+  operatorId      Int            @map("operator_id")
+  originCity      String         @map("origin_city")
+  destinationCity String         @map("destination_city")
+  distanceKm      Int?           @map("distance_km")
+  durationMinutes Int?           @map("duration_minutes")
+  isActive        Boolean        @default(true) @map("is_active")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  operator        Operator       @relation(fields: [operatorId], references: [id])
   stops           Stop[]
   trips           Trip[]
+  schedules       TripSchedule[]
 
   @@index([originCity, destinationCity])
   @@map("routes")
@@ -207,35 +208,57 @@ model Seat {
 }
 
 model Bus {
-  id           Int        @id @default(autoincrement())
-  operatorId   Int        @map("operator_id")
-  plateNumber  String     @unique @map("plate_number")
-  busType      String     @map("bus_type")
-  seatLayoutId Int        @map("seat_layout_id")
-  operator     Operator   @relation(fields: [operatorId], references: [id])
-  layout       SeatLayout @relation(fields: [seatLayoutId], references: [id])
+  id           Int            @id @default(autoincrement())
+  operatorId   Int            @map("operator_id")
+  plateNumber  String         @unique @map("plate_number")
+  busType      String         @map("bus_type")
+  seatLayoutId Int            @map("seat_layout_id")
+  operator     Operator       @relation(fields: [operatorId], references: [id])
+  layout       SeatLayout     @relation(fields: [seatLayoutId], references: [id])
   trips        Trip[]
+  schedules    TripSchedule[]
 
   @@map("buses")
 }
 
 model Trip {
-  id        Int        @id @default(autoincrement())
-  routeId   Int        @map("route_id")
-  busId     Int        @map("bus_id")
-  departAt  DateTime   @map("depart_at") // lưu UTC, hiển thị giờ Việt Nam
-  arriveAt  DateTime   @map("arrive_at")
-  basePrice Int        @map("base_price") // VNĐ
-  status    TripStatus @default(SCHEDULED)
-  createdAt DateTime   @default(now()) @map("created_at")
-  route     Route      @relation(fields: [routeId], references: [id])
-  bus       Bus        @relation(fields: [busId], references: [id])
-  tripSeats TripSeat[]
-  bookings  Booking[]
-  reviews   Review[]
+  id         Int           @id @default(autoincrement())
+  routeId    Int           @map("route_id")
+  busId      Int           @map("bus_id")
+  departAt   DateTime      @map("depart_at") // lưu UTC, hiển thị giờ Việt Nam
+  arriveAt   DateTime      @map("arrive_at")
+  basePrice  Int           @map("base_price") // VNĐ
+  status     TripStatus    @default(SCHEDULED)
+  /// F27: lịch chạy đã sinh ra chuyến này (null = thêm tay)
+  scheduleId Int?          @map("schedule_id")
+  schedule   TripSchedule? @relation(fields: [scheduleId], references: [id])
+  createdAt  DateTime      @default(now()) @map("created_at")
+  route      Route         @relation(fields: [routeId], references: [id])
+  bus        Bus           @relation(fields: [busId], references: [id])
+  tripSeats  TripSeat[]
+  bookings   Booking[]
+  reviews    Review[]
 
+  @@unique([scheduleId, departAt])
   @@index([routeId, departAt])
   @@map("trips")
+}
+
+/// F27: lịch chạy hằng ngày; quản trị bấm "Tạo chuyến" để sinh chuyến cho nhiều ngày tới
+model TripSchedule {
+  id              Int      @id @default(autoincrement())
+  routeId         Int      @map("route_id")
+  busId           Int      @map("bus_id")
+  departTime      String   @map("depart_time") // "HH:mm" giờ Việt Nam
+  durationMinutes Int      @map("duration_minutes")
+  basePrice       Int      @map("base_price")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  route           Route    @relation(fields: [routeId], references: [id])
+  bus             Bus      @relation(fields: [busId], references: [id])
+  trips           Trip[]
+
+  @@map("trip_schedules")
 }
 
 // Mỗi ghế của mỗi chuyến là 1 dòng. UNIQUE(trip_id, seat_id) + cập nhật có điều kiện

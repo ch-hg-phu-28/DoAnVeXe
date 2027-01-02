@@ -5,7 +5,7 @@ import { Prisma, User } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import { AppException, ErrorCode, notFound } from '../common/errors';
-import { MailService, mailLayout } from '../mail/mail.service';
+import { esc, MailService, mailLayout } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ChangePasswordDto, LoginDto, RegisterDto, ResetPasswordDto, SavedPassengerDto, UpdateProfileDto } from './dto/auth.dto';
 
@@ -67,14 +67,18 @@ export class AuthService {
     return this.toPublic(user);
   }
 
+  /** Đăng xuất mọi máy khác; máy đang dùng nhận token mới để không phải đăng nhập lại */
   async changePassword(userId: number, dto: ChangePasswordDto) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw notFound('tài khoản');
     if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
       throw new AppException(ErrorCode.WRONG_PASSWORD, 'Mật khẩu hiện tại không đúng');
     }
-    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash(dto.newPassword, 10) } });
-    return { message: 'Đã đổi mật khẩu' };
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: await bcrypt.hash(dto.newPassword, 10), tokenVersion: { increment: 1 } },
+    });
+    return { message: 'Đã đổi mật khẩu', accessToken: (await this.issueToken(updated)).accessToken };
   }
 
   // ---------- F02 quên mật khẩu ----------
@@ -93,7 +97,7 @@ export class AuthService {
         subject: 'Đặt lại mật khẩu',
         html: mailLayout(
           'Đặt lại mật khẩu',
-          `<p>Xin chào ${user.fullName},</p><p>Bấm vào nút dưới đây để đặt mật khẩu mới. Đường dẫn chỉ dùng được 1 lần trong ${RESET_TTL_MINUTES} phút.</p>
+          `<p>Xin chào ${esc(user.fullName)},</p><p>Bấm vào nút dưới đây để đặt mật khẩu mới. Đường dẫn chỉ dùng được 1 lần trong ${RESET_TTL_MINUTES} phút.</p>
 <p><a href="${link}" style="display:inline-block;background:#0b7a5e;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Đặt lại mật khẩu</a></p>
 <p style="color:#5f6f6c">Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>`,
         ),
@@ -113,7 +117,7 @@ export class AuthService {
     }
     const passwordHash = await bcrypt.hash(dto.password, 10);
     await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: rec.userId }, data: { passwordHash } }),
+      this.prisma.user.update({ where: { id: rec.userId }, data: { passwordHash, tokenVersion: { increment: 1 } } }),
       this.prisma.passwordReset.update({ where: { id: rec.id }, data: { usedAt: new Date() } }),
     ]);
     return { message: 'Đã đặt mật khẩu mới. Bạn có thể đăng nhập.' };
@@ -151,7 +155,7 @@ export class AuthService {
   }
 
   private async issueToken(user: User) {
-    const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email, role: user.role });
+    const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email, role: user.role, ver: user.tokenVersion });
     return { accessToken, user: this.toPublic(user) };
   }
 

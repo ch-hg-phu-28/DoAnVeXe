@@ -52,11 +52,30 @@ export interface Stop {
 /** GET /routes */
 export interface RouteInfo {
   id: number;
+  operatorId: number;
   originCity: string;
   destinationCity: string;
+  distanceKm: number | null;
   durationMinutes: number | null;
   isActive: boolean;
   stops: Stop[];
+}
+
+/** Chuyến trong ngày cho nhân viên và quản trị (GET /staff/trips?date=) */
+export interface StaffTrip {
+  id: number;
+  departAt: string;
+  arriveAt: string;
+  basePrice: number;
+  status: string;
+  originCity: string;
+  destinationCity: string;
+  busType: string;
+  plateNumber: string;
+  totalSeats: number;
+  soldSeats: number;
+  /** F26: ghế nhà xe khóa không bán */
+  blockedSeats: number;
 }
 
 /** F05: một dòng kết quả GET /trips?from=&to=&date= */

@@ -9,22 +9,7 @@ import { TicketCard } from '../components/TicketCard';
 import { TicketQr } from '../components/TicketQr';
 import { fmtDate, fmtTime, money, vnToday } from '../format';
 import { message } from '../notify';
-import type { Booking, PickedSeats } from '../types';
-
-/** Chuyến trong ngày cho nhân viên (GET /staff/trips?date=) */
-interface StaffTrip {
-  id: number;
-  departAt: string;
-  arriveAt: string;
-  basePrice: number;
-  status: string;
-  originCity: string;
-  destinationCity: string;
-  busType: string;
-  plateNumber: string;
-  totalSeats: number;
-  soldSeats: number;
-}
+import type { Booking, PickedSeats, StaffTrip } from '../types';
 
 interface Manifest {
   trip: { id: number; departAt: string; originCity: string; destinationCity: string; busType: string; plateNumber: string };

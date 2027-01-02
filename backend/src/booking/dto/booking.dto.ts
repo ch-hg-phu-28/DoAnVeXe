@@ -1,10 +1,11 @@
-import { BookingStatus, Gender } from '@prisma/client';
+import { BookingChannel, BookingStatus, Gender } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsIn,
@@ -106,6 +107,22 @@ export class LookupBookingDto {
 export class ListBookingsQuery {
   @IsOptional() @IsEnum(BookingStatus) status?: BookingStatus;
   @IsOptional() @Type(() => Number) @IsInt() tripId?: number;
+  /** Mã vé, số điện thoại hoặc tên người liên hệ */
+  @IsOptional() @IsString() @Length(0, 100) q?: string;
+  @IsOptional() @IsEnum(BookingChannel) channel?: BookingChannel;
+  /** Ngày đặt theo giờ Việt Nam, dạng YYYY-MM-DD */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Ngày theo dạng YYYY-MM-DD' }) from?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Ngày theo dạng YYYY-MM-DD' }) to?: string;
+}
+
+/** F26: khóa ghế không bán trên một chuyến */
+export class BlockSeatDto {
+  @IsBoolean() blocked: boolean;
+}
+
+/** F27: hủy chuyến, lý do được ghi trong email gửi khách */
+export class CancelTripDto {
+  @IsOptional() @IsString() @Length(0, 200) reason?: string;
 }
 
 /** F19: đổi vé sang chuyến khác cùng tuyến (ghế mới phải được giữ trước qua POST /trips/:id/holds) */

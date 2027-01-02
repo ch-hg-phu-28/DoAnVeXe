@@ -1012,3 +1012,28 @@ button.rating-badge { border: 0; cursor: pointer; font-family: inherit; }
 @media (max-width: 900px) {
   .kpis.kpis-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* F25–F28: trang quản trị tuyến, xe, chuyến, đơn vé */
+.mini-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.mini-kpis > * { display: grid; gap: 1px; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.mini-kpis > button { cursor: pointer; }
+.mini-kpis > button:hover { border-color: var(--primary); }
+.mini-kpis > .on { border-color: var(--primary); background: var(--primary-soft); }
+.mini-kpis span, .mini-kpis small { font-size: 12.5px; color: var(--muted); }
+.mini-kpis b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.link-btn { font: inherit; font-weight: 600; color: var(--primary); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.link-btn:hover { text-decoration: underline; }
+.detail-pane h4 { margin: 16px 0 6px; font-size: 13px; color: var(--muted); }
+.detail-pane p { margin: 6px 0; overflow-wrap: anywhere; }
+.dp-list { list-style: none; margin: 0 0 16px; padding: 0; }
+.dp-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.dp-list .total { font-weight: 700; }
+.plain-list { margin: 0; padding-left: 18px; }
+.ant-modal .hint, .detail-pane .hint { text-align: left; }
+.admin-main .row-actions { align-items: center; gap: 8px; }
+.seat.admin-blocked { background: #fee2e2; border-color: var(--danger); color: var(--danger); }
+.stop-row.stop-short { grid-template-columns: 104px minmax(0, 1.2fr) minmax(0, 1.5fr) 128px 40px; }
+@media (max-width: 900px) {
+  .stop-row.stop-short { grid-template-columns: 1fr 1fr; }
+  .mini-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
